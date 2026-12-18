@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Query Explorer · Bridgehead</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner"><span class="brand-mark" aria-hidden="true"></span><span>Bridgehead</span></div>
+  </header>
+  <main class="shell">
+    <div class="page-heading">
+      <div>
+        <h1>Query Explorer</h1>
+        <p>Browse the CQL queries stored in this site's FHIR store.</p>
+      </div>
+      <button id="refresh" type="button" class="secondary">Refresh</button>
+    </div>
+
+    <form id="filters" class="filter-panel">
+      <div class="filter-fields">
+        <label class="search">Search queries <input type="search" name="q" maxlength="300" placeholder="Title, URL, or CQL"></label>
+        <label>From (UTC) <input type="date" name="from"></label>
+        <label>To (UTC) <input type="date" name="to"></label>
+      </div>
+      <div class="filter-actions">
+        <button type="button" id="clear" class="text-button">Clear filters</button>
+        <button type="submit" class="primary">Apply filters</button>
+      </div>
+    </form>
+
+    <section class="results" aria-labelledby="results-heading">
+      <div class="results-heading">
+        <div><h2 id="results-heading">Query history</h2><p id="count" aria-live="polite"></p></div>
+        <button type="button" id="export" class="secondary" disabled>Export filtered JSON</button>
+      </div>
+      <p class="notice" id="notice" role="status" hidden></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th scope="col" class="check"><input type="checkbox" id="check-page" aria-label="Select this page"></th>
+            <th scope="col">Query</th><th scope="col">Stored (UTC)</th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="pagination">
+        <span id="range"></span>
+        <div><button id="previous" type="button" class="secondary" disabled>Previous</button>
+          <button id="next" type="button" class="secondary" disabled>Next</button></div>
+      </div>
+    </section>
+  </main>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-header">
+      <h2 id="detail-title">Query details</h2>
+      <form method="dialog"><button class="secondary">Close</button></form>
+    </div>
+    <div id="detail-content" class="dialog-content" aria-live="polite"></div>
+  </dialog>
+</body>
+</html>

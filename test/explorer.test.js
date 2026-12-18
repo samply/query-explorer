@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer, request as httpRequest } from 'node:http';
+import { test } from 'node:test';
+import { FhirClient } from '../src/fhir.js';
+import { makeServer } from '../src/server.js';
+
+const base64 = text => Buffer.from(text).toString('base64');
+const cql1 = 'library Retrieve\nusing FHIR version \'4.0.0\'\ncontext Patient\ndefine "Initial Population": true';
+const cql2 = 'library Cohort\ncontext Patient\ndefine InInitialPopulation: AgeInYears() > 18';
+const meta = lastUpdated => ({ lastUpdated });
+
+function fixture() {
+  return {
+    Library: [
+      { resourceType: 'Library', id: 'l1', url: 'urn:uuid:lib1', meta: meta('2026-02-01T23:30:00Z'),
+        content: [{ contentType: 'text/cql', data: base64(cql1) }] },
+      { resourceType: 'Library', id: 'l2', url: 'urn:uuid:shared', version: '2', meta: meta('2026-02-25T10:00:00Z'),
+        content: [{ contentType: 'application/elm+json', data: 'e30=' }, { contentType: 'text/cql; charset=utf-8', data: base64(cql2) }] },
+      { resourceType: 'Library', id: 'l3', url: 'urn:uuid:shared', version: '1', meta: meta('2026-01-01T00:00:00Z'), content: [] },
+    ],
+    Measure: [
+      { resourceType: 'Measure', id: 'm1', url: 'urn:uuid:m1', library: ['urn:uuid:lib1'], meta: meta('2026-02-01T23:30:00Z') },
+      { resourceType: 'Measure', id: 'm2', title: 'Cohort eligibility', url: 'urn:uuid:m2', meta: meta('2026-02-25T10:00:00Z'),
+        library: ['urn:uuid:shared|2', 'urn:uuid:shared'] },
+      // No CQL: Library/l3 is empty, so this is not a query.
+      { resourceType: 'Measure', id: 'm3', library: ['Library/l3'], meta: meta('2026-03-01T00:00:00Z') },
+    ],
+  };
+}
+
+async function listen(t, server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return 'http://127.0.0.1:' + server.address().port;
+}
+
+// A Blaze stand-in: one resource per page, paging links on a different advertised origin.
+function fakeFhir(store, { log = [], nextLink } = {}) {
+  return createServer((request, response) => {
+    const url = new URL(request.url, 'http://stub');
+    log.push(url.pathname + url.search);
+    const [, , first, pageType, pageOffset] = url.pathname.split('/');
+    const paged = first === '__page';
+    const type = paged ? pageType : first;
+    const since = url.searchParams.get(paged ? 'since' : '_lastUpdated')?.slice(2);
+    const offset = paged ? Number(pageOffset) : 0;
+    if (!store[type]) return response.writeHead(404).end();
+    const matches = since ? store[type].filter(r => Date.parse(r.meta.lastUpdated) >= Date.parse(since)) : store[type];
+    const bundle = { resourceType: 'Bundle', type: 'searchset', total: matches.length };
+    if (url.searchParams.get('_summary') !== 'count') {
+      bundle.entry = matches.slice(offset, offset + 1).map(resource => ({ resource }));
+      if (offset + 1 < matches.length) {
+        const link = `http://blaze-advertised:8080/fhir/__page/${type}/${offset + 1}` + (since ? '?since=ge' + since : '');
+        bundle.link = [{ relation: 'next', url: nextLink?.(type) ?? link }];
+      }
+    }
+    response.setHeader('Content-Type', 'application/fhir+json');
+    response.end(JSON.stringify(bundle));
+  });
+}
+
+test('browse, filter, inspect and export', async t => {
+  const fhirAddress = await listen(t, fakeFhir(fixture()));
+  const base = await listen(t, await makeServer({ fhir: new FhirClient({ url: fhirAddress + '/fhir' }), basePath: '/explorer' }));
+  const get = (path, options) => fetch(base + '/explorer' + path, options);
+  const post = (data, type = 'application/json') => fetch(base + '/explorer/api/export', {
+    method: 'POST', headers: { 'Content-Type': type }, body: typeof data === 'string' ? data : JSON.stringify(data),
+  });
+  const ids = async path => (await (await get(path)).json()).items.map(item => item.id);
+
+  assert.equal((await fetch(base + '/healthz')).status, 200);
+  assert.equal((await get('?x=1', { redirect: 'manual' })).headers.get('Location'), '/explorer/?x=1');
+  assert.match(await (await get('/')).text(), /Query Explorer/);
+  assert.match((await get('/app.js')).headers.get('Content-Type'), /javascript/);
+
+  const list = await (await get('/api/queries')).json();
+  assert.equal(list.total, 2);
+  assert.deepEqual(list.items[0], { id: 'm2', title: 'Cohort eligibility', date: '2026-02-25T10:00:00Z', url: 'urn:uuid:m2' });
+  assert.equal(list.items[1].title, 'urn:uuid:m1');
+  assert.deepEqual(await ids('/api/queries?limit=1&offset=1'), ['m1']);
+  assert.deepEqual(await ids('/api/queries?from=2026-02-01&to=2026-02-01'), ['m1']);
+  assert.deepEqual(await ids('/api/queries?q=initial+population'), ['m1']);
+  assert.deepEqual(await ids('/api/queries?q=AGEINYEARS'), ['m2']);
+  assert.equal((await get('/api/queries?from=2026-02-30')).status, 400);
+  assert.equal((await get('/api/queries?from=2026-02-02&to=2026-02-01')).status, 400);
+  assert.equal((await get('/api/queries?limit=101')).status, 400);
+
+  const detail = await (await get('/api/queries/m2')).json();
+  assert.deepEqual(detail.libraries.map(library => [library.id, library.cql]), [['l2', [cql2]]]);
+  assert.deepEqual(detail.unresolvedLibraries, ['urn:uuid:shared']);
+  assert.equal((await get('/api/queries/missing')).status, 404);
+  assert.equal((await get('/api/queries/report%3Ar1')).status, 400);
+
+  const selected = await post({ ids: ['m1', 'm2', 'm1'] });
+  assert.match(selected.headers.get('Content-Disposition'), /^attachment; filename="queries-\d{4}-\d{2}-\d{2}\.json"$/);
+  const exported = await selected.json();
+  assert.equal(exported.version, 2);
+  assert.deepEqual(exported.items.map(item => item.id), ['m1', 'm2']);
+  assert.deepEqual((await (await post({ filters: { q: 'cohort' } })).json()).items, [detail]);
+  assert.equal((await (await post({})).json()).items.length, 2);
+  assert.equal((await post({ ids: ['missing'] })).status, 404);
+  assert.equal((await post({ ids: [] })).status, 400);
+  assert.equal((await post({ filters: [] })).status, 400);
+  assert.equal((await post('{}', 'text/plain')).status, 415);
+  assert.equal((await post('x'.repeat(200 * 1024))).status, 413);
+});
+
+test('loads new resources incrementally and reloads everything after deletions', async t => {
+  const store = fixture();
+  const log = [];
+  const fhirAddress = await listen(t, fakeFhir(store, { log }));
+  const base = await listen(t, await makeServer({ fhir: new FhirClient({ url: fhirAddress + '/fhir' }), cacheMs: 0 }));
+  const list = async () => (await (await fetch(base + '/api/queries')).json()).items.map(item => item.id);
+  const searches = () => log.splice(0).filter(path => !path.includes('_summary=count') && !path.includes('__page'));
+
+  assert.deepEqual(await list(), ['m2', 'm1']);
+  assert.ok(searches().every(path => !path.includes('_lastUpdated')));
+
+  const now = new Date().toISOString();
+  store.Library.push({ resourceType: 'Library', id: 'l4', url: 'urn:uuid:lib4', meta: meta(now),
+    content: [{ contentType: 'text/cql', data: base64(cql1) }] });
+  store.Measure.push({ resourceType: 'Measure', id: 'm4', url: 'urn:uuid:m4', library: ['urn:uuid:lib4'], meta: meta(now) });
+  assert.deepEqual(await list(), ['m4', 'm2', 'm1']);
+  const incremental = searches();
+  assert.equal(incremental.length, 2);
+  assert.ok(incremental.every(path => path.includes('_lastUpdated=ge')));
+
+  store.Measure = store.Measure.filter(measure => measure.id !== 'm1');
+  assert.deepEqual(await list(), ['m4', 'm2']);
+  assert.ok(searches().some(path => !path.includes('_lastUpdated')));
+});
+
+test('a loopback-only listener rejects other host names', async t => {
+  const fhirAddress = await listen(t, fakeFhir(fixture()));
+  const base = await listen(t, await makeServer({ fhir: new FhirClient({ url: fhirAddress + '/fhir' }), localOnly: true }));
+  const status = host => new Promise((resolve, reject) => {
+    httpRequest(base + '/healthz', { headers: { host } }, response => { response.resume(); resolve(response.statusCode); })
+      .on('error', reject).end();
+  });
+  assert.equal(await status('attacker.example:8098'), 421);
+  assert.equal(await status('localhost:8098'), 200);
+  assert.equal(await status('127.0.0.1'), 200);
+});
+
+test('FHIR client confines paging to its base path and limits response size', async t => {
+  const address = await listen(t, fakeFhir(fixture(), { nextLink: () => 'http://blaze:8080/other/Measure' }));
+  await assert.rejects(new FhirClient({ url: address + '/fhir' }).search('Measure'), /outside its search endpoint/);
+  await assert.rejects(new FhirClient({ url: address + '/fhir', maxBytes: 32 }).search('Measure'), /FHIR_MAX_BYTES/);
+});
