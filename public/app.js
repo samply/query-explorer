@@ -135,6 +135,30 @@ function addField(list, label, value) {
   if (value !== null && value !== undefined) list.append(node('dt', label), node('dd', value));
 }
 
+const groupLabels = { all: 'ALL of', any: 'ANY of', not: 'NOT' };
+
+function criteriaNode(item) {
+  const element = node('li');
+  if (item.type === 'attribute') {
+    const values = item.values.join(item.operator === 'between' ? ' and ' : ' or ');
+    element.append(node('strong', item.attribute), ' ' + [item.operator, values, item.unit].filter(Boolean).join(' '));
+  } else if (item.type === 'everyone') {
+    element.append('All patients (no restrictions)');
+  } else if (item.type === 'unknown') {
+    element.append(node('span', 'Not interpreted: ', 'uninterpreted'), node('code', item.cql));
+  } else {
+    if (item.type === 'record') {
+      element.append('Has a record of type ', node('strong', item.record), item.children.length ? ' where' : '');
+    } else element.append(node('span', groupLabels[item.type], 'operator'));
+    if (item.children.length) {
+      const list = node('ul');
+      list.append(...item.children.map(criteriaNode));
+      element.append(list);
+    }
+  }
+  return element;
+}
+
 async function openDetail(id, title) {
   detailRequest?.abort();
   const controller = new AbortController();
@@ -158,12 +182,21 @@ async function openDetail(id, title) {
       const section = node('section');
       section.append(node('h3', library.title ?? library.url ?? 'Library/' + library.id));
       if (!library.cql.length) section.append(node('p', 'This Library contains no CQL.'));
-      for (const source of library.cql) {
+      library.cql.forEach((source, index) => {
+        const criteria = library.criteria[index];
+        section.append(node('h4', 'Search criteria'));
+        if (criteria) {
+          const list = node('ul', undefined, 'criteria');
+          list.append(criteriaNode(criteria));
+          section.append(list);
+        } else section.append(node('p', 'This CQL does not define InInitialPopulation, so no criteria can be shown.'));
         const pre = node('pre');
         pre.tabIndex = 0;
         pre.append(node('code', source));
-        section.append(pre);
-      }
+        const full = node('details');
+        full.append(node('summary', 'Full CQL'), pre);
+        section.append(full);
+      });
       detail.append(section);
     }
   } catch (error) {

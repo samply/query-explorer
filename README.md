@@ -34,7 +34,7 @@ Paths below are relative to the application mount path.
 | Method and path | Result |
 | --- | --- |
 | `GET /api/queries` | Paginated summaries in `{ total, offset, limit, items }`, newest first. |
-| `GET /api/queries/{id}` | One query, identified by its Measure ID, with its Libraries' decoded CQL in `libraries[].cql`. |
+| `GET /api/queries/{id}` | One query, identified by its Measure ID, with its Libraries' decoded CQL in `libraries[].cql` and the search criteria derived from it, in the same order, in `libraries[].criteria`. |
 | `POST /api/export` | JSON download in `{ version: 2, exportedAt, items }`. Send `{"ids":["abc"]}` (up to 500 IDs) or `{"filters":{...}}` with `Content-Type: application/json`. `{}` exports everything. |
 | `GET /healthz` | Process liveness. |
 
@@ -52,6 +52,7 @@ curl --header "Content-Type: application/json" --data '{"filters":{"q":"Specimen
 - The explorer issues read-only FHIR searches for `Measure` and `Library`. The first request loads everything; later requests, at most every five seconds, fetch only resources updated since the previous load (with a minute of overlap for clock skew). An incremental search cannot see deletions, so when FHIR reports fewer resources than the explorer holds, it reloads everything.
 - A Measure links to Libraries by canonical URL, versioned canonical URL, or `Library/{id}`. Ambiguous references are listed as unresolved. Each Measure with at least one linked Library containing `text/cql` is one query.
 - The query time shown is when the Measure was stored, which for Focus is immediately before evaluation. Focus answers repeated queries from its result cache without storing them again, so those repeats do not appear. Queries whose evaluation failed do appear. Measures written by other FHIR clients appear too if they reference CQL.
+- The search criteria (attributes, values, and how they combine) are derived from the CQL's `InInitialPopulation` definition, because FHIR holds no structured form of them. The translator in `src/criteria.js` covers the BBMRI and MIABIS templates in Focus and simple handwritten checks. Anything else is shown as "Not interpreted" with its source. If Focus changes its templates, extend it there.
 - Evaluation results and durations are not stored in FHIR, so they are not available.
 - Treat CQL and exported files as site-local data, because query authors can embed sensitive values in the source.
 

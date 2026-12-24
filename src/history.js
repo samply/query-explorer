@@ -1,3 +1,5 @@
+import { parseCriteria } from './criteria.js';
+
 const day = 86_400_000;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
@@ -17,6 +19,7 @@ function projectLibrary(library) {
   const info = {
     id: library.id, url: library.url ?? null, version: library.version ?? null,
     title: library.title ?? library.name ?? null, cql,
+    criteria: cql.map(parseCriteria),
   };
   return { info, updated: library.meta?.lastUpdated, text: [info.title, info.url, ...cql].join('\n').toLowerCase() };
 }
