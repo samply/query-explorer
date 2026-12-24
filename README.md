@@ -23,6 +23,10 @@ Open `http://127.0.0.1:8098/`. The standalone listener defaults to loopback, acc
 | `APP_BASE_PATH` | Optional mount path such as `/bbmri-query-explorer`, without a trailing slash. |
 | `HOST`, `PORT` | Listener, defaults to `127.0.0.1:8098` locally and `0.0.0.0:8080` in the container. |
 
+## Docker image
+
+GitHub Actions ([`.github/workflows/docker.yml`](.github/workflows/docker.yml)) runs the tests and publishes `samply/query-explorer` to Docker Hub through Samply's shared `docker-ci.yml` workflow. Pushes to `main` and `develop` are tagged with the branch name, and version tags such as `v1.2.3` with the version and `latest`. Pull requests are built but not pushed.
+
 ## HTTP API
 
 Paths below are relative to the application mount path.
