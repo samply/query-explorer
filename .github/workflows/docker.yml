@@ -1,0 +1,36 @@
+name: Docker CI
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ['v*.*.*', '*.*.*']
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    # Rebuild nightly to pick up security updates in the Node base image.
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm run check
+      - run: npm test
+
+  # Pushes samply/query-explorer to Docker Hub: branch pushes are tagged with the branch
+  # name (main, develop), and version tags with the version and latest. Pull requests
+  # are built but not pushed.
+  build:
+    needs: test
+    uses: samply/github-workflows/.github/workflows/docker-ci.yml@main
+    with:
+      image-name: "samply/query-explorer"
+      push-to: ${{ github.event_name == 'pull_request' && 'none' || 'auto' }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
