@@ -3,23 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Query Explorer · Bridgehead</title>
+  <title>Query Explorer</title>
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header class="masthead">
-    <div class="shell masthead-inner"><span class="brand-mark" aria-hidden="true"></span><span>Bridgehead</span></div>
-  </header>
-  <main class="shell">
-    <div class="page-heading">
+    <div class="shell masthead-inner">
       <div>
         <h1>Query Explorer</h1>
         <p>Browse the CQL queries stored in this site's FHIR store.</p>
       </div>
       <button id="refresh" type="button" class="secondary">Refresh</button>
     </div>
-
+  </header>
+  <main class="shell">
     <form id="filters" class="filter-panel">
       <div class="filter-fields">
         <label class="search">Search queries <input type="search" name="q" maxlength="300" placeholder="Title, URL, or CQL"></label>
