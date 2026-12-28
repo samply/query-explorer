@@ -103,10 +103,18 @@ test('browse, filter, inspect and export', async t => {
   const exported = await selected.json();
   assert.equal(exported.version, 2);
   assert.deepEqual(exported.items[0].libraries[0].ast, [null]);
-  assert.deepEqual(exported.items[1], detail);
+  assert.ok(detail.libraries[0].criteria);
+  const expected = structuredClone(detail);
+  delete expected.libraries[0].criteria;
+  assert.deepEqual(exported.items[1], expected);
   assert.deepEqual(exported.items.map(item => item.id), ['m1', 'm2']);
-  assert.deepEqual((await (await post({ filters: { q: 'cohort' } })).json()).items, [detail]);
-  assert.equal((await (await post({})).json()).items.length, 2);
+  assert.deepEqual((await (await post({ filters: { q: 'cohort' } })).json()).items, [expected]);
+  const all = await (await post({})).json();
+  assert.equal(all.items.length, 2);
+  for (const item of all.items) {
+    for (const library of item.libraries) assert.equal(Object.hasOwn(library, 'criteria'), false);
+  }
+  assert.deepEqual(await (await get('/api/queries/m2')).json(), detail);
   assert.equal((await post({ ids: ['missing'] })).status, 404);
   assert.equal((await post({ ids: [] })).status, 400);
   assert.equal((await post({ filters: [] })).status, 400);

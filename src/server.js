@@ -166,6 +166,10 @@ export async function makeServer({
         } else {
           items = history.select(validateFilters(input?.filters));
         }
+        items = items.map(item => ({
+          ...item,
+          libraries: item.libraries.map(({ criteria, ...library }) => library),
+        }));
         const exportedAt = new Date();
         const body = JSON.stringify({ version: 2, exportedAt, items });
         if (Buffer.byteLength(body) > exportByteLimit) {
