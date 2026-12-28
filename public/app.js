@@ -2,9 +2,9 @@ const find = selector => document.querySelector(selector);
 const form = find('#filters');
 const rows = find('#rows');
 const count = find('#count');
-const range = find('#range');
-const previous = find('#previous');
-const next = find('#next');
+// The same paging controls appear above and below the results.
+const pagers = [...document.querySelectorAll('.pagination')];
+for (const pager of pagers) pager.append(find('#pager').content.cloneNode(true));
 const checkPage = find('#check-page');
 const download = find('#export');
 const notice = find('#notice');
@@ -13,11 +13,11 @@ const detail = find('#detail-content');
 const detailNotice = find('#detail-notice');
 const downloadDetail = find('#export-detail');
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
-const pageSize = 25;
 const maxSelected = 500;
 const selected = new Set();
 let filters = {};
 let offset = 0;
+let pageSize = 25;
 let total = 0;
 let page = [];
 let loading = false;
@@ -49,12 +49,19 @@ async function request(path, options) {
   throw new Error(data?.error ?? `Request failed (${response.status})`);
 }
 
+const lastOffset = () => Math.max(0, Math.floor((total - 1) / pageSize) * pageSize);
+
 function updateControls() {
   checkPage.disabled = loading || !page.length;
   checkPage.checked = page.length > 0 && page.every(item => selected.has(item.id));
   checkPage.indeterminate = !checkPage.checked && page.some(item => selected.has(item.id));
-  previous.disabled = loading || offset === 0;
-  next.disabled = loading || offset + pageSize >= total;
+  for (const pager of pagers) {
+    for (const button of pager.querySelectorAll('[data-page]')) {
+      const backward = ['first', 'previous'].includes(button.dataset.page);
+      button.disabled = loading || (backward ? offset === 0 : offset + pageSize >= total);
+    }
+    pager.querySelector('.page-size').value = pageSize;
+  }
   download.disabled = loading || exporting || (!total && !selected.size);
   download.textContent = exporting ? 'Exporting…'
     : selected.size ? `Export ${selected.size} selected` : 'Export filtered JSON';
@@ -100,7 +107,9 @@ function render(message) {
     rows.append(row);
   }
   count.textContent = message ? '' : `${total.toLocaleString()} ${total === 1 ? 'record' : 'records'}`;
-  range.textContent = page.length ? `${offset + 1}–${offset + page.length} of ${total}` : '';
+  for (const pager of pagers) {
+    pager.querySelector('.range').textContent = page.length ? `${offset + 1}–${offset + page.length} of ${total}` : '';
+  }
   updateControls();
 }
 
@@ -121,7 +130,7 @@ async function load() {
     page = data.items;
     // The page can disappear when records are deleted; go to the last page instead.
     if (offset > 0 && !page.length && total) {
-      offset = Math.floor((total - 1) / pageSize) * pageSize;
+      offset = lastOffset();
       return load();
     }
     loading = false;
@@ -295,8 +304,20 @@ function applyFilters() {
 
 form.addEventListener('submit', event => { event.preventDefault(); applyFilters(); });
 find('#clear').addEventListener('click', () => { form.reset(); applyFilters(); });
-previous.addEventListener('click', () => { offset -= pageSize; load(); });
-next.addEventListener('click', () => { offset += pageSize; load(); });
+for (const pager of pagers) {
+  pager.addEventListener('click', event => {
+    const target = event.target.closest('[data-page]')?.dataset.page;
+    if (!target) return;
+    offset = { first: 0, previous: Math.max(0, offset - pageSize), next: offset + pageSize, last: lastOffset() }[target];
+    load();
+  });
+  pager.querySelector('.page-size').addEventListener('change', event => {
+    pageSize = Number(event.target.value);
+    // Stay on the page that contains the first result currently shown.
+    offset = Math.floor(offset / pageSize) * pageSize;
+    load();
+  });
+}
 find('#refresh').addEventListener('click', () => load());
 dialog.addEventListener('close', () => detailRequest?.abort());
 checkPage.addEventListener('change', () => {

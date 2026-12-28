@@ -36,6 +36,7 @@
         <button type="button" id="export" class="secondary" disabled>Export filtered JSON</button>
       </div>
       <p class="notice" id="notice" role="status" hidden></p>
+      <nav class="pagination" aria-label="Pages, above the results"></nav>
       <div class="table-wrap">
         <table>
           <thead><tr>
@@ -45,13 +46,23 @@
           <tbody id="rows"></tbody>
         </table>
       </div>
-      <div class="pagination">
-        <span id="range"></span>
-        <div><button id="previous" type="button" class="secondary" disabled>Previous</button>
-          <button id="next" type="button" class="secondary" disabled>Next</button></div>
-      </div>
+      <nav class="pagination" aria-label="Pages, below the results"></nav>
     </section>
   </main>
+  <template id="pager">
+    <span class="range"></span>
+    <div class="pager-controls">
+      <label>Results per page
+        <select class="page-size">
+          <option>25</option><option>50</option><option>100</option><option>200</option>
+        </select>
+      </label>
+      <button type="button" class="secondary" data-page="first" aria-label="First page" title="First page" disabled>&lt;&lt;</button>
+      <button type="button" class="secondary" data-page="previous" aria-label="Previous page" title="Previous page" disabled>&lt;</button>
+      <button type="button" class="secondary" data-page="next" aria-label="Next page" title="Next page" disabled>&gt;</button>
+      <button type="button" class="secondary" data-page="last" aria-label="Last page" title="Last page" disabled>&gt;&gt;</button>
+    </div>
+  </template>
   <dialog id="detail" aria-labelledby="detail-title">
     <div class="dialog-header">
       <h2 id="detail-title">Query details</h2>

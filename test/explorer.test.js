@@ -85,7 +85,8 @@ test('browse, filter, inspect and export', async t => {
   assert.deepEqual(await ids('/api/queries?q=AGEINYEARS'), ['m2']);
   assert.equal((await get('/api/queries?from=2026-02-30')).status, 400);
   assert.equal((await get('/api/queries?from=2026-02-02&to=2026-02-01')).status, 400);
-  assert.equal((await get('/api/queries?limit=101')).status, 400);
+  assert.equal((await get('/api/queries?limit=200')).status, 200);
+  assert.equal((await get('/api/queries?limit=201')).status, 400);
 
   const detail = await (await get('/api/queries/m2')).json();
   assert.deepEqual(detail.libraries.map(library => [library.id, library.cql]), [['l2', [cql2]]]);

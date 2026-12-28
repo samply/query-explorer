@@ -138,7 +138,7 @@ export async function makeServer({
         const filters = validateFilters(Object.fromEntries(['q', 'from', 'to']
           .filter(key => params.has(key)).map(key => [key, params.get(key)])));
         const offset = integer(params.get('offset'), 0, 0, Number.MAX_SAFE_INTEGER);
-        const limit = integer(params.get('limit'), 25, 1, 100);
+        const limit = integer(params.get('limit'), 25, 1, 200);
         const matched = (await current()).select(filters);
         return json(response, 200, {
           total: matched.length, offset, limit, items: matched.slice(offset, offset + limit).map(summarize),

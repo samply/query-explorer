@@ -25,7 +25,8 @@ main { padding-block: 24px 56px; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: clamp(24px, 3vw, 32px); font-weight: 720; letter-spacing: -.045em; line-height: 1.15; }
 h2 { font-size: 22px; letter-spacing: -.025em; }
-#count, #range { color: var(--muted); margin-top: 5px; }
+#count, .range { color: var(--muted); }
+#count { margin-top: 5px; }
 .filter-panel, .results { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
 .filter-panel { padding: 22px; margin-bottom: 24px; }
 .filter-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -51,6 +52,10 @@ button:disabled { cursor: default; opacity: .53; }
 .text-button { color: var(--accent); background: transparent; border: 1px solid transparent; }
 .filter-actions { display: flex; align-items: center; justify-content: end; gap: 10px; margin-top: 16px; }
 .results-heading, .pagination { padding: 15px 22px; }
+.results-heading + .pagination, .notice + .pagination { padding-top: 0; }
+.pager-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pager-controls label { flex-direction: row; align-items: center; gap: 8px; margin-right: 8px; white-space: nowrap; }
+.pager-controls select { width: auto; }
 .notice { margin: 0 22px 14px; padding: 10px 12px; border: 1px solid #edc8a9; border-radius: 6px; background: #fff7ed; color: #743710; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }

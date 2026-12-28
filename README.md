@@ -38,7 +38,7 @@ Paths below are relative to the application mount path.
 | `POST /api/export` | JSON download in `{ version: 2, exportedAt, items }`. Send `{"ids":["abc"]}` (up to 500 IDs) or `{"filters":{...}}` with `Content-Type: application/json`. `{}` exports everything. |
 | `GET /healthz` | Process liveness. |
 
-Filters are `q`, a case-insensitive substring of the title, Measure ID or URL, Library title or URL, or CQL source, and `from` and `to`, inclusive UTC calendar dates (`YYYY-MM-DD`) compared with the Measure's `meta.lastUpdated`. The list also accepts `offset` (defaults to 0) and `limit` (1–100, defaults to 25). Exports are limited to 32 MiB.
+Filters are `q`, a case-insensitive substring of the title, Measure ID or URL, Library title or URL, or CQL source, and `from` and `to`, inclusive UTC calendar dates (`YYYY-MM-DD`) compared with the Measure's `meta.lastUpdated`. The list also accepts `offset` (defaults to 0) and `limit` (1–200, defaults to 25). Exports are limited to 32 MiB.
 
 ```sh
 curl "http://127.0.0.1:8098/api/queries?from=2026-01-01&q=AgeInYears"
