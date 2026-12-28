@@ -80,10 +80,11 @@ dialog::backdrop { background: #0c262dc0; }
 .criteria ul { margin: 4px 0 4px 5px; padding-left: 16px; border-left: 2px solid var(--line); }
 .criteria li { padding-block: 3px; overflow-wrap: anywhere; }
 .criteria .operator { color: var(--accent); font-size: 13px; font-weight: 700; }
-.criteria .uninterpreted { color: #743710; font-weight: 650; }
-details { margin-top: 16px; }
-summary { cursor: pointer; color: var(--accent); font-weight: 650; }
-details pre { margin-bottom: 0; }
+.query-views { margin-bottom: 18px; }
+.view-controls { display: flex; flex-wrap: wrap; gap: 4px; padding-block: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.view-controls [aria-pressed=true] { background: var(--accent); color: white; }
+.view-controls [aria-pressed=true]:hover:enabled { background: var(--accent-dark); }
+.uninterpreted { color: #743710; }
 pre { overflow: auto; max-height: 360px; padding: 14px; color: #d9ffef; background: #12363b; border-radius: 6px; font-size: 13px; }
 @media (max-width: 850px) {
   .filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -138,40 +138,83 @@ function addField(list, label, value) {
   if (value !== null && value !== undefined) list.append(node('dt', label), node('dd', value));
 }
 
-const groupLabels = { all: 'AND', any: 'OR', not: 'NOT' };
-const symbols = {
-  'less than': '<', before: '<', 'more than': '>', after: '>',
-  'at most': '≤', 'on or before': '≤', 'at least': '≥', 'on or after': '≥',
+const fieldNames = {
+  gender: 'Gender', age: 'Age', diagnosis: 'Diagnosis', age_at_diagnosis: 'Age at diagnosis',
+  'date-of-birth': 'Birth date', 'date-of-diagnosis': 'Date of diagnosis',
+  body_weight: 'Body weight', bmi: 'BMI', smoking_status: 'Smoking status',
+  sample_kind: 'Sample type', sampling_date: 'Sampling date', fasting_status: 'Fasting status',
+  storage_temperature: 'Storage temperature',
+};
+const valueNames = {
+  gender: new Map([['male', 'Male'], ['female', 'Female'], ['other', 'Other'], ['unknown', 'Unknown']]),
+  sample_kind: new Map([['blood-serum', 'Serum'], ['blood-plasma', 'Plasma'], ['whole-blood', 'Whole blood']]),
+  storage_temperature: new Map([['temperatureRoom', 'Room temperature'], ['temperatureLN', 'Liquid nitrogen']]),
 };
 
-// The text after an attribute's name, such as ": male or female" or " ≥ 10 and ≤ 90 years".
-function conditionText({ operator, values, unit }) {
-  const suffix = unit ? ' ' + unit : '';
-  if (operator === 'between') return ` ≥ ${values[0]} and ≤ ${values[1]}${suffix}`;
-  if (symbols[operator]) return ` ${symbols[operator]} ${values[0]}${suffix}`;
-  // "is", "is not", "is missing" and "is present"
-  return ': ' + [operator.replace(/^is ?/, ''), values.join(' or ')].filter(Boolean).join(' ') + suffix;
+function valueText({ key, type, value }) {
+  if (type !== 'BETWEEN') return valueNames[key]?.get(value) ?? String(value);
+  const { min, max } = value;
+  const unit = { age: ' years', age_at_diagnosis: ' years', body_weight: ' kg' }[key] ?? '';
+  if (min === max) return min + unit;
+  if (min === undefined) return (typeof max === 'string' ? 'on or before ' : 'at most ') + max + unit;
+  if (max === undefined) return (typeof min === 'string' ? 'on or after ' : 'at least ') + min + unit;
+  return min + ' to ' + max + unit;
 }
 
-function criteriaNode(item) {
-  const element = node('li');
-  if (item.type === 'attribute') {
-    element.append(node('strong', item.attribute), conditionText(item));
-  } else if (item.type === 'everyone') {
-    element.append('All patients (no restrictions)');
-  } else if (item.type === 'unknown') {
-    element.append(node('span', 'Not interpreted: ', 'uninterpreted'), node('code', item.cql));
+function renderAst({ key, operand, children }) {
+  if (!children.length) return node('li', 'All patients (no restrictions)');
+  if (!key && operand !== 'NOT' && children.length === 1) return renderAst(children[0]);
+  const row = node('li');
+  if (key) {
+    row.append(node('strong', fieldNames[key] ?? key), ' ');
+    children.forEach((child, i) => {
+      if (i) row.append(node('span', ' OR ', 'operator'));
+      row.append(valueText(child));
+    });
   } else {
-    if (item.type === 'record') {
-      element.append('Has a record of type ', node('strong', item.record), item.children.length ? ' where' : '');
-    } else element.append(node('span', groupLabels[item.type], 'operator'));
-    if (item.children.length) {
-      const list = node('ul');
-      list.append(...item.children.map(criteriaNode));
-      element.append(list);
+    const label = { AND: 'Match all (AND)', OR: 'Match any (OR)', NOT: 'Exclude (NOT)' }[operand];
+    const list = node('ul');
+    list.append(...children.map(renderAst));
+    row.append(node('span', label, 'operator'), list);
+  }
+  return row;
+}
+
+function queryViews(ast, source) {
+  const block = node('div', undefined, 'query-views');
+  const controls = node('div', undefined, 'view-controls');
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', 'Query view');
+  const panel = node('div');
+  const summary = node('button', 'Search criteria', 'text-button');
+  const tree = node('button', 'AST', 'text-button');
+  const cql = node('button', 'CQL', 'text-button');
+  tree.disabled = !ast;
+  function show(view) {
+    for (const button of controls.children) button.setAttribute('aria-pressed', String(button === view));
+    if (view === summary) {
+      if (!ast) {
+        panel.replaceChildren(node('p', 'This query could not be fully reconstructed. Select CQL to inspect the original query.', 'uninterpreted'));
+        return;
+      }
+      const list = node('ul', undefined, 'criteria');
+      list.append(renderAst(ast));
+      panel.replaceChildren(list);
+    } else {
+      const pre = node('pre');
+      pre.tabIndex = 0;
+      pre.append(node('code', view === tree ? JSON.stringify(ast, null, 2) : source));
+      panel.replaceChildren(pre);
     }
   }
-  return element;
+  for (const button of [summary, tree, cql]) {
+    button.type = 'button';
+    button.addEventListener('click', () => show(button));
+    controls.append(button);
+  }
+  block.append(controls, panel);
+  show(summary);
+  return block;
 }
 
 async function openDetail(id, title) {
@@ -200,19 +243,8 @@ async function openDetail(id, title) {
       section.append(node('h3', library.title ?? library.url ?? 'Library/' + library.id));
       if (!library.cql.length) section.append(node('p', 'This Library contains no CQL.'));
       library.cql.forEach((source, index) => {
-        const criteria = library.criteria[index];
-        section.append(node('h4', 'Search criteria'));
-        if (criteria) {
-          const list = node('ul', undefined, 'criteria');
-          list.append(criteriaNode(criteria));
-          section.append(list);
-        } else section.append(node('p', 'This CQL does not define InInitialPopulation, so no criteria can be shown.'));
-        const pre = node('pre');
-        pre.tabIndex = 0;
-        pre.append(node('code', source));
-        const full = node('details');
-        full.append(node('summary', 'Full CQL'), pre);
-        section.append(full);
+        if (library.cql.length > 1) section.append(node('h4', 'Query ' + (index + 1)));
+        section.append(queryViews(library.ast[index], source));
       });
       detail.append(section);
     }

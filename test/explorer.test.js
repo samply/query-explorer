@@ -103,12 +103,10 @@ test('browse, filter, inspect and export', async t => {
   const exported = await selected.json();
   assert.equal(exported.version, 2);
   assert.deepEqual(exported.items[0].libraries[0].ast, [null]);
-  assert.ok(detail.libraries[0].criteria);
-  const expected = structuredClone(detail);
-  delete expected.libraries[0].criteria;
-  assert.deepEqual(exported.items[1], expected);
+  assert.equal(Object.hasOwn(detail.libraries[0], 'criteria'), false);
+  assert.deepEqual(exported.items[1], detail);
   assert.deepEqual(exported.items.map(item => item.id), ['m1', 'm2']);
-  assert.deepEqual((await (await post({ filters: { q: 'cohort' } })).json()).items, [expected]);
+  assert.deepEqual((await (await post({ filters: { q: 'cohort' } })).json()).items, [detail]);
   const all = await (await post({})).json();
   assert.equal(all.items.length, 2);
   for (const item of all.items) {
