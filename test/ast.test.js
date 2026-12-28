@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseAst, parseQuery } from '../src/ast.js';
+import { parseQuery } from '../src/ast.js';
 
+const parseAst = cql => parseQuery(cql).ast;
 const ast = (population, before = '') => parseAst(`library Retrieve\nusing FHIR version '4.0.0'
 codesystem icd10: 'http://hl7.org/fhir/sid/icd-10'\ncontext Patient\n${before}\ndefine InInitialPopulation:\n${population}\n`);
 const or = (...children) => ({ operand: 'OR', children });

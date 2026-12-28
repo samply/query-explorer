@@ -410,7 +410,3 @@ export function parseQuery(cql) {
 function hasCheck(node) {
   return Boolean(node.check || node.children?.some(hasCheck));
 }
-
-export function parseAst(cql) {
-  return parseQuery(cql).ast;
-}
