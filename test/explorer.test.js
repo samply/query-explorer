@@ -116,6 +116,10 @@ test('browse, filter, inspect and export', async t => {
   assert.deepEqual(await (await get('/api/queries/m2')).json(), detail);
   assert.equal((await post({ ids: ['missing'] })).status, 404);
   assert.equal((await post({ ids: [] })).status, 400);
+  assert.deepEqual((await (await post({ exclude: ['m2', 'gone'] })).json()).items.map(item => item.id), ['m1']);
+  assert.deepEqual((await (await post({ filters: { q: 'cohort' }, exclude: ['m2'] })).json()).items, []);
+  assert.equal((await post({ exclude: 'm2' })).status, 400);
+  assert.equal((await post({ exclude: Array(501).fill('m2') })).status, 400);
   assert.equal((await post({ filters: [] })).status, 400);
   assert.equal((await post('{}', 'text/plain')).status, 415);
   assert.equal((await post('x'.repeat(200 * 1024))).status, 413);

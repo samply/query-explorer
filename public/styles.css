@@ -12,25 +12,26 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 body { margin: 0; }
 .shell { max-width: 1330px; margin-inline: auto; padding-inline: clamp(16px, 4vw, 56px); }
 .masthead { background: #12363b; color: white; }
-.masthead-inner { padding-block: 16px; }
-.masthead p { color: #c9dcd9; margin-top: 4px; }
+.masthead-inner { padding-block: 10px; }
+.masthead p { color: #c9dcd9; margin-top: 2px; }
 .masthead :focus-visible { outline-color: #8ce2c4; }
-main { padding-block: 24px 56px; }
+main { padding-block: 16px 56px; }
 .masthead-inner, .results-heading, .dialog-header, .pagination {
   display: flex; justify-content: space-between; align-items: center; gap: 16px;
 }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: clamp(24px, 3vw, 32px); font-weight: 720; letter-spacing: -.045em; line-height: 1.15; }
 h2 { font-size: 22px; letter-spacing: -.025em; }
-#count, .range { color: var(--muted); }
-#count { margin-top: 5px; }
+.range { color: var(--muted); white-space: nowrap; }
 .filter-panel, .results { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
-.filter-panel { padding: 22px; margin-bottom: 24px; }
-.filter-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.search { grid-column: span 2; }
+.filter-panel {
+  display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto; align-items: end; gap: 14px;
+  padding: 12px 22px 14px; margin-bottom: 16px;
+}
 label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 650; }
 input, select, button { font: inherit; }
 input:not([type=checkbox]), select {
@@ -50,17 +51,18 @@ button:disabled { cursor: default; opacity: .53; }
 .secondary { color: var(--ink); background: var(--paper); border: 1px solid #bccdca; }
 .secondary:hover:enabled, .text-button:hover:enabled { background: #eaf3f1; }
 .text-button { color: var(--accent); background: transparent; border: 1px solid transparent; }
-.filter-actions { display: flex; align-items: center; justify-content: end; gap: 10px; margin-top: 16px; }
-.results-heading, .pagination { padding: 15px 22px; }
-.results-heading + .pagination, .notice + .pagination { padding-top: 0; }
+.filter-actions { display: flex; align-items: center; justify-content: end; gap: 6px; }
+.results-heading { flex-wrap: wrap; }
+.results-heading, .pagination { padding: 12px 22px; }
+.results-heading .pagination { padding: 0; margin-left: auto; }
+.select-all { flex-direction: row; align-items: center; gap: 14px; font-size: 14px; }
 .pager-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pager-controls label { flex-direction: row; align-items: center; gap: 8px; margin-right: 8px; white-space: nowrap; }
 .pager-controls select { width: auto; }
 .notice { margin: 0 22px 14px; padding: 10px 12px; border: 1px solid #edc8a9; border-radius: 6px; background: #fff7ed; color: #743710; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
-th { background: #eef4f3; color: #37565b; font-size: 12px; letter-spacing: .025em; }
-th, td { padding: 12px 14px; border-block: 1px solid var(--line); }
+td { padding: 12px 14px; border-block: 1px solid var(--line); }
 td { font-size: 14px; }
 td:not(:nth-child(2)) { white-space: nowrap; }
 .check { width: 44px; padding-left: 22px; }
@@ -92,10 +94,12 @@ dialog::backdrop { background: #0c262dc0; }
 .uninterpreted { color: #743710; }
 pre { overflow: auto; max-height: 360px; padding: 14px; color: #d9ffef; background: #12363b; border-radius: 6px; font-size: 13px; }
 @media (max-width: 850px) {
-  .filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search, .filter-actions { grid-column: span 2; }
 }
 @media (max-width: 580px) {
   .results-heading { align-items: start; flex-direction: column; }
   .pagination { align-items: start; flex-direction: column; }
-  .filter-panel, .results-heading, .pagination { padding-inline: 14px; }
+  .filter-panel, .results-heading, .results > .pagination { padding-inline: 14px; }
+  .results-heading .pagination { margin-left: 0; }
 }

@@ -164,7 +164,12 @@ export async function makeServer({
           if (ids.some(id => !byId.has(id))) throw new HttpError(404, 'A selected query no longer exists');
           items = ids.map(id => byId.get(id));
         } else {
-          items = history.select(validateFilters(input?.filters));
+          const exclude = input?.exclude ?? [];
+          if (!Array.isArray(exclude) || exclude.length > 500 || exclude.some(id => typeof id !== 'string')) {
+            throw new HttpError(400, 'exclude must list at most 500 query IDs');
+          }
+          const excluded = new Set(exclude);
+          items = history.select(validateFilters(input?.filters)).filter(item => !excluded.has(item.id));
         }
         // Display-only checks belong to the detail view. Never export them as Lens predicates.
         items = items.map(item => ({

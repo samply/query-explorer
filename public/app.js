@@ -5,7 +5,7 @@ const count = find('#count');
 // The same paging controls appear above and below the results.
 const pagers = [...document.querySelectorAll('.pagination')];
 for (const pager of pagers) pager.append(find('#pager').content.cloneNode(true));
-const checkPage = find('#check-page');
+const checkAll = find('#check-all');
 const download = find('#export');
 const notice = find('#notice');
 const dialog = find('#detail');
@@ -13,8 +13,11 @@ const detail = find('#detail-content');
 const detailNotice = find('#detail-notice');
 const downloadDetail = find('#export-detail');
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
-const maxSelected = 500;
-const selected = new Set();
+const maxListed = 500;
+// The selection covers all pages. `listed` holds the selected IDs or, once everything matching
+// the filters is selected, the IDs that were deselected again.
+let allSelected = false;
+const listed = new Set();
 let filters = {};
 let offset = 0;
 let pageSize = 25;
@@ -52,9 +55,10 @@ async function request(path, options) {
 const lastOffset = () => Math.max(0, Math.floor((total - 1) / pageSize) * pageSize);
 
 function updateControls() {
-  checkPage.disabled = loading || !page.length;
-  checkPage.checked = page.length > 0 && page.every(item => selected.has(item.id));
-  checkPage.indeterminate = !checkPage.checked && page.some(item => selected.has(item.id));
+  const chosen = selectedCount();
+  checkAll.disabled = loading || !total;
+  checkAll.checked = total > 0 && chosen === total;
+  checkAll.indeterminate = chosen > 0 && chosen < total;
   for (const pager of pagers) {
     for (const button of pager.querySelectorAll('[data-page]')) {
       const backward = ['first', 'previous'].includes(button.dataset.page);
@@ -62,18 +66,30 @@ function updateControls() {
     }
     pager.querySelector('.page-size').value = pageSize;
   }
-  download.disabled = loading || exporting || (!total && !selected.size);
+  download.disabled = loading || exporting || !total;
   download.textContent = exporting ? 'Exporting…'
-    : selected.size ? `Export ${selected.size} selected` : 'Export filtered JSON';
+    : chosen ? `Export ${chosen.toLocaleString()} selected` : 'Export filtered JSON';
 }
 
+const isSelected = id => allSelected !== listed.has(id);
+const selectedCount = () => allSelected ? Math.max(0, total - listed.size) : listed.size;
+
+function selectAll(all) {
+  allSelected = all;
+  listed.clear();
+}
+
+// Returns whether the query is selected afterwards.
 function choose(id, checked) {
-  if (checked && selected.size >= maxSelected && !selected.has(id)) {
-    showNotice(`You can export up to ${maxSelected} selected records. Clear the selection to export all matching records.`);
-    return false;
+  if (checked === allSelected) listed.delete(id);
+  else if (listed.size < maxListed) listed.add(id);
+  else {
+    showNotice(allSelected
+      ? `You can deselect up to ${maxListed} queries. Use the filters to narrow the results instead.`
+      : `You can select up to ${maxListed} queries one by one. Select all to go beyond that.`);
+    return !checked;
   }
-  if (checked) selected.add(id);
-  else selected.delete(id);
+  if (!selectedCount()) selectAll(false);
   return checked;
 }
 
@@ -82,7 +98,7 @@ function render(message) {
   for (const item of page) {
     const check = node('input');
     check.type = 'checkbox';
-    check.checked = selected.has(item.id);
+    check.checked = isSelected(item.id);
     check.setAttribute('aria-label', 'Select ' + item.title);
     check.addEventListener('change', () => {
       check.checked = choose(item.id, check.checked);
@@ -96,7 +112,7 @@ function render(message) {
     const title = node('td');
     title.append(name, node('span', 'Measure/' + item.id, 'query-id'));
     const row = node('tr');
-    row.append(checkCell, title, node('td', formatDate(item.date)));
+    row.append(checkCell, title, node('td', formatDate(item.date) + (item.date ? ' UTC' : '')));
     rows.append(row);
   }
   if (!page.length) {
@@ -106,7 +122,7 @@ function render(message) {
     row.append(cell);
     rows.append(row);
   }
-  count.textContent = message ? '' : `${total.toLocaleString()} ${total === 1 ? 'record' : 'records'}`;
+  count.textContent = total ? `Select all ${total.toLocaleString()} ${total === 1 ? 'query' : 'queries'}` : 'Select all';
   for (const pager of pagers) {
     pager.querySelector('.range').textContent = page.length ? `${offset + 1}–${offset + page.length} of ${total}` : '';
   }
@@ -297,7 +313,7 @@ async function openDetail(id, title) {
 
 function applyFilters() {
   filters = Object.fromEntries([...new FormData(form)].filter(([, value]) => value.trim()));
-  selected.clear();
+  selectAll(false);
   offset = 0;
   load();
 }
@@ -320,8 +336,9 @@ for (const pager of pagers) {
 }
 find('#refresh').addEventListener('click', () => load());
 dialog.addEventListener('close', () => detailRequest?.abort());
-checkPage.addEventListener('change', () => {
-  for (const item of page) choose(item.id, checkPage.checked);
+checkAll.addEventListener('change', () => {
+  selectAll(checkAll.checked);
+  showNotice();
   render();
 });
 async function saveExport(body) {
@@ -355,7 +372,7 @@ download.addEventListener('click', async () => {
   showNotice();
   updateControls();
   try {
-    await saveExport(selected.size ? { ids: [...selected] } : { filters });
+    await saveExport(allSelected ? { filters, exclude: [...listed] } : listed.size ? { ids: [...listed] } : { filters });
   } catch (error) {
     showNotice(error.message);
   } finally {

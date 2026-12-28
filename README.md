@@ -35,7 +35,7 @@ Paths below are relative to the application mount path.
 | --- | --- |
 | `GET /api/queries` | Paginated summaries in `{ total, offset, limit, items }`, newest first. |
 | `GET /api/queries/{id}` | One query, identified by its Measure ID, with its Libraries' decoded CQL in `libraries[].cql` and the corresponding reconstructed Lens trees in `libraries[].ast`. |
-| `POST /api/export` | JSON download in `{ version: 2, exportedAt, items }`. Send `{"ids":["abc"]}` (up to 500 IDs) or `{"filters":{...}}` with `Content-Type: application/json`. `{}` exports everything. |
+| `POST /api/export` | JSON download in `{ version: 2, exportedAt, items }`. Send `{"ids":["abc"]}` (up to 500 IDs) or `{"filters":{...}}` with `Content-Type: application/json`. `{}` exports everything. With `filters`, `exclude` can list up to 500 IDs to leave out. |
 | `GET /healthz` | Process liveness. |
 
 Filters are `q`, a case-insensitive substring of the title, Measure ID or URL, Library title or URL, or CQL source, and `from` and `to`, inclusive UTC calendar dates (`YYYY-MM-DD`) compared with the Measure's `meta.lastUpdated`. The list also accepts `offset` (defaults to 0) and `limit` (1–200, defaults to 25). Exports are limited to 32 MiB.
