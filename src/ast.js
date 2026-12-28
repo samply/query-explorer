@@ -1,6 +1,6 @@
-// Parse Focus CQL directly into Lens AstTopLayer and AstBottomLayerValue nodes.
+// Parse CQL directly into an abstract syntax tree.
 // Unsupported expressions invalidate the whole AST so no filter is silently lost.
-import { aliases, dateKeys, extensions, numericKeys, observations, paths, recordKeys } from './catalogue.js';
+import { aliases, ambiguousTemperatures, collapseSamples, dateKeys, extensions, numericKeys, observations, paths, recordKeys } from './catalogue.js';
 
 // Tokens examined before giving up, so that hostile or enormous CQL cannot stall the server.
 const maxWork = 2_000_000;
@@ -9,6 +9,15 @@ const maxExpansions = 1_000;
 const pairs = { '(': ')', '[': ']', '{': '}' };
 const literalString = String.raw`'(?:[^'\\]|\\.)*'`;
 class Unsupported extends Error {}
+
+// Display-only predicates share the logical tree, but never enter a Lens export.
+function check(field, comparison, value) {
+  if (!field) throw new Unsupported();
+  return { check: comparison, field, value, children: [] };
+}
+
+const resources = new Map([['Condition', 'condition'], ['Specimen', 'specimen'], ['Observation', 'observation']]);
+
 
 function tokenize(source) {
   const pattern = /(\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|@[\dT:.Z+-]+|\d+(?:\.\d+)?|[A-Za-z_]\w*|<=|>=|!=|!~|[^\s])/gy;
@@ -144,6 +153,7 @@ class Parser {
     if (end < tokens.length && !where || where && !where.length) throw new Unsupported();
 
     if (source[0].text !== '[') {
+      if (!where && !alias) return check(this.operand(join(source), scope), 'present');
       if (!where || !alias) throw new Unsupported();
       if (source.at(-1).text === 'extension') return this.extension(alias, where, scope, active);
       const base = this.path(join(source), scope);
@@ -153,33 +163,42 @@ class Parser {
 
     const { resource, code } = this.retrieve(source);
     const inner = { path: resource };
+    const nested = alias ? { ...scope, [alias]: inner } : scope;
+    const restricted = where && !this.isPatientLink(where, nested);
     if (code && resource === 'Observation') {
       inner.value = observations.get(code);
       if (!inner.value) throw new Unsupported();
     } else if (code) {
       // Combining two restrictions on one record can change meaning if split
       // into independent Lens predicates.
-      if (where) throw new Unsupported();
+      if (restricted) throw new Unsupported();
       if (resource === 'Condition') return selection('diagnosis', code);
       if (resource === 'Specimen') return selection('sample_kind', code);
       throw new Unsupported();
     }
-    if (!where) throw new Unsupported();
-    const condition = this.expression(where, alias ? { ...scope, [alias]: inner } : scope, active);
+    const record = resources.get(resource);
+    if (!restricted) {
+      if (code) throw new Unsupported();
+      return check(record, 'exists');
+    }
+    const condition = this.expression(where, nested, active);
     if (resource === 'Patient') return condition;
-    if (inner.value ? condition.key !== inner.value : !recordKeys.get(resource)?.has(condition.key)) throw new Unsupported();
-    return condition;
+    if (inner.value ? condition.key === inner.value : recordKeys.get(resource)?.has(condition.key)) return condition;
+    if (!record) throw new Unsupported();
+    return { ...check(record, 'exists'), children: [condition] };
   }
 
   extension(alias, where, scope, active) {
     const parts = split(stripParens(where), 'and');
     const url = new RegExp(`^${alias} \\. url = (${literalString})$`).exec(join(stripParens(parts[0])));
     if (!url) throw new Unsupported();
-    const key = extensions.get(unquote(url[1]));
+    const uri = unquote(url[1]);
+    const key = extensions.get(uri);
+    if (parts.length === 1) return check(key ?? uri.split('/').pop(), 'present');
     if (!key || parts.length !== 2) throw new Unsupported();
     const inner = { ...scope, [alias]: { path: 'extension', value: key } };
     const condition = this.expression(parts[1], inner, active);
-    if (condition.key !== key) throw new Unsupported();
+    if ((condition.key ?? condition.field) !== key) throw new Unsupported();
     return condition;
   }
 
@@ -196,15 +215,27 @@ class Parser {
   }
 
   comparison(tokens, scope) {
+    if (join(tokens.slice(0, 6)) === 'Patient . meta . lastUpdated before') {
+      return check('lastUpdated', 'before', this.literal(join(tokens.slice(6))));
+    }
     if (join(tokens) === 'true') return { operand: 'OR', children: [] };
+    const present = /^(.+) \. exists \( \)$/.exec(join(tokens));
+    if (present) return check(this.operand(present[1], scope), 'present');
     for (const i of topLevel(tokens)) {
       const operator = tokens[i].text;
+      if (operator === 'is') {
+        const test = join(tokens.slice(i + 1));
+        if (test === 'null' || test === 'not null') {
+          return check(this.operand(join(tokens.slice(0, i)), scope), test === 'null' ? 'missing' : 'present');
+        }
+      }
       if (!['between', '=', '~', 'contains', '!=', '!~', '<', '>', '<=', '>='].includes(operator)) continue;
       const key = this.operand(join(tokens.slice(0, i)), scope);
       const right = tokens.slice(i + 1);
       const values = operator === 'between' ? split(right, 'and') : [right];
       if (operator === 'between' && values.length !== 2) throw new Unsupported();
       const literals = values.map(part => this.literal(join(part)));
+      if (key === 'date-of-birth') return check(key, operator, literals.join(' to '));
       if (numericKeys.has(key) || dateKeys.has(key)) return range(key, operator, literals);
       if (!['=', '~', 'contains', '!=', '!~'].includes(operator)) throw new Unsupported();
       const node = selection(key, literals[0]);
@@ -227,9 +258,9 @@ class Parser {
   }
 
   operand(text, scope) {
-    if (text === 'AgeInYears ( )') return 'age';
+    if (text === 'AgeInYears ( )') return 'donor_age';
     const age = /^AgeInYearsAt \( (.+) \)$/.exec(text);
-    if (age && this.operand(age[1], scope) === 'date-of-diagnosis') return 'age_at_diagnosis';
+    if (age && this.operand(age[1], scope) === 'date_of_diagnosis') return 'diagnosis_age_donor';
     const defined = /^("[^"]*"|\w+)$/.test(text) && this.defines.get(unquote(text));
     if (defined && /^\w+( \. \w+)+$/.test(join(defined))) text = join(defined);
     text = text.replace(/^FHIRHelpers \. ToDateTime \( (.+) \)$/, '$1').replace(/ as FHIR \. dateTime$/, '')
@@ -242,6 +273,7 @@ class Parser {
     const value = /^(\w+) \. value$/.exec(text);
     if (value && Object.hasOwn(scope, value[1]) && scope[value[1]].value) return scope[value[1]].value;
     const path = this.path(text, scope);
+    if (path === 'Patient.identifier') return 'identifier';
     return paths.get(path);
   }
 
@@ -254,7 +286,10 @@ class Parser {
 }
 
 function selection(key, code) {
-  if (!key) throw new Unsupported();
+  if (!key || key === 'identifier') throw new Unsupported();
+  if (key === 'storage_temperature' && ambiguousTemperatures.has(code)) {
+    return check(key, 'ambiguous', { code, options: ambiguousTemperatures.get(code) });
+  }
   const value = aliases.get(key)?.get(code) ?? code;
   return { key, operand: 'OR', children: [{ key, type: 'EQUALS', value }] };
 }
@@ -266,6 +301,7 @@ function range(key, operator, literals) {
           !new Date(text).toISOString().startsWith(text)) throw new Unsupported();
       return text;
     }
+    if (key === 'bmi') text = text.replace(/ kg\/m2$/, '');
     if (key === 'body_weight') text = text.replace(/ kg$/, '');
     if (!/^-?\d+(?:\.\d+)?$/.test(text) || Math.abs(Number(text)) > Number.MAX_SAFE_INTEGER) throw new Unsupported();
     return Number(text);
@@ -275,16 +311,20 @@ function range(key, operator, literals) {
   else if (operator === '=' || operator === '~') value = { min: first, max: first };
   else if (operator === '>=') value = { min: first };
   else if (operator === '<=') value = { max: first };
-  else if (key === 'age' || key === 'age_at_diagnosis') {
+  else if (key === 'donor_age' || key === 'diagnosis_age_donor') {
     // AgeInYears is integral. Lens only supports inclusive bounds.
     if (operator === '>') value = { min: Math.floor(first) + 1 };
     if (operator === '<') value = { max: Math.ceil(first) - 1 };
   }
+  if (!value && (operator === '<' || operator === '>')) return check(key, operator, first);
   if (!value) throw new Unsupported();
   return { key, operand: 'OR', children: [{ key, type: 'BETWEEN', value }] };
 }
 
 function negate(node) {
+  if (node.check === 'present') return check(node.field, 'missing');
+  if (node.check === 'missing') return check(node.field, 'present');
+  if (node.check === 'exists') return { ...node, check: 'absent' };
   if (!node.children.length) throw new Unsupported();
   return { operand: 'NOT', children: [node] };
 }
@@ -296,7 +336,7 @@ function group(operand, nodes) {
   const seen = new Set();
   const byKey = new Map();
   for (const node of nodes.flatMap(n => !n.key && n.operand === operand && n.children.length ? n.children : [n])) {
-    if (!node.children.length) {
+    if (!node.check && !node.children.length) {
       if (operand === 'OR') return node;
       continue;
     }
@@ -317,22 +357,34 @@ function group(operand, nodes) {
       seen.add(id);
     }
   }
+  const samples = byKey.get('sample_kind');
+  if (samples) samples.children = collapseSamples(samples.children);
   if (!children.length) return { operand: 'OR', children: [] };
   return children.length === 1 ? children[0] : { operand, children };
 }
 
-export function parseAst(cql) {
+export function parseQuery(cql) {
   try {
     const parser = new Parser(cql);
     const population = parser.defines.get('InInitialPopulation');
-    if (!population) return null;
+    if (!population) return { ast: null };
     const root = parser.expression(population, {}, ['InInitialPopulation']);
+    if (hasCheck(root)) return { ast: null, display: root };
     // Lens always wraps alternatives in OR and each query in AND, even for one value.
     const alternatives = root.operand === 'OR' && !root.key ? root.children : [root];
-    return { operand: 'OR', children: alternatives.map(child =>
-      child.operand === 'AND' ? child : { operand: 'AND', children: [child] }) };
+    const children = alternatives.map(child =>
+      child.operand === 'AND' ? child : { operand: 'AND', children: [child] });
+    return { ast: { operand: 'OR', children } };
   } catch (error) {
-    if (error instanceof Unsupported || error instanceof RangeError) return null;
+    if (error instanceof Unsupported || error instanceof RangeError) return { ast: null };
     throw error;
   }
+}
+
+function hasCheck(node) {
+  return Boolean(node.check || node.children?.some(hasCheck));
+}
+
+export function parseAst(cql) {
+  return parseQuery(cql).ast;
 }

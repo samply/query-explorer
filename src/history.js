@@ -1,4 +1,4 @@
-import { parseAst } from './ast.js';
+import { parseQuery } from './ast.js';
 
 const day = 86_400_000;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -16,11 +16,13 @@ function timestamp(date) {
 
 function projectLibrary(library) {
   const cql = (library.content ?? []).map(decodeCql).filter(Boolean);
+  const parsed = cql.map(parseQuery);
   const info = {
     id: library.id, url: library.url ?? null, version: library.version ?? null,
     title: library.title ?? library.name ?? null, cql,
-    ast: cql.map(parseAst),
+    ast: parsed.map(query => query.ast),
   };
+  if (parsed.some(query => query.display)) info.display = parsed.map(query => query.display ?? null);
   return { info, updated: library.meta?.lastUpdated, text: [info.title, info.url, ...cql].join('\n').toLowerCase() };
 }
 
@@ -32,8 +34,7 @@ function projectMeasure(measure) {
   };
 }
 
-// Focus stores each query it evaluates as a new Library (holding the CQL) and a Measure
-// that references it. Each Measure whose Libraries contain CQL becomes one history row.
+// Each Measure whose Libraries contain CQL becomes one history row.
 export class History {
   constructor(fhir, { overlapMs = 60_000 } = {}) {
     this.fhir = fhir;

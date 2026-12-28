@@ -139,8 +139,9 @@ function addField(list, label, value) {
 }
 
 const fieldNames = {
-  gender: 'Gender', age: 'Age', diagnosis: 'Diagnosis', age_at_diagnosis: 'Age at diagnosis',
-  'date-of-birth': 'Birth date', 'date-of-diagnosis': 'Date of diagnosis',
+  gender: 'Gender', donor_age: 'Age', diagnosis: 'Diagnosis', diagnosis_age_donor: 'Age at diagnosis',
+  'date-of-birth': 'Birth date', date_of_diagnosis: 'Date of diagnosis', identifier: 'Patient identifier',
+  SampleDiagnosis: 'Sample diagnosis', lastUpdated: 'Patient record last updated',
   body_weight: 'Body weight', bmi: 'BMI', smoking_status: 'Smoking status',
   sample_kind: 'Sample type', sampling_date: 'Sampling date', fasting_status: 'Fasting status',
   storage_temperature: 'Storage temperature',
@@ -154,14 +155,38 @@ const valueNames = {
 function valueText({ key, type, value }) {
   if (type !== 'BETWEEN') return valueNames[key]?.get(value) ?? String(value);
   const { min, max } = value;
-  const unit = { age: ' years', age_at_diagnosis: ' years', body_weight: ' kg' }[key] ?? '';
+  const unit = { donor_age: ' years', diagnosis_age_donor: ' years', body_weight: ' kg', bmi: ' kg/m²' }[key] ?? '';
   if (min === max) return min + unit;
   if (min === undefined) return (typeof max === 'string' ? 'on or before ' : 'at most ') + max + unit;
   if (max === undefined) return (typeof min === 'string' ? 'on or after ' : 'at least ') + min + unit;
   return min + ' to ' + max + unit;
 }
 
-function renderAst({ key, operand, children }) {
+function renderCheck({ field, check, value, children }) {
+  const row = node('li');
+  if (check === 'exists' || check === 'absent') {
+    row.append(check === 'absent' ? 'No ' : 'Has a matching ', field, ' record');
+    if (children.length) {
+      const list = node('ul');
+      list.append(...children.map(renderAst));
+      row.append(' where', list);
+    }
+    return row;
+  }
+  row.append(node('strong', Object.hasOwn(fieldNames, field) ? fieldNames[field] : field));
+  if (check === 'missing' || check === 'present') row.append(' is ' + check);
+  else if (check === 'ambiguous') {
+    row.append(' ' + value.code + ' (original selection could be ' + value.options.join(' or ') + ')');
+  } else {
+    const unit = { bmi: ' kg/m²', body_weight: ' kg' }[field] ?? '';
+    row.append(' ' + check + ' ' + value + unit);
+  }
+  return row;
+}
+
+function renderAst(item) {
+  if (item.check) return renderCheck(item);
+  const { key, operand, children } = item;
   if (!children.length) return node('li', 'All patients (no restrictions)');
   if (!key && operand !== 'NOT' && children.length === 1) return renderAst(children[0]);
   const row = node('li');
@@ -180,7 +205,11 @@ function renderAst({ key, operand, children }) {
   return row;
 }
 
-function queryViews(ast, source) {
+function hasNegation(item) {
+  return item.operand === 'NOT' || item.children?.some(hasNegation);
+}
+
+function queryViews(ast, source, display) {
   const block = node('div', undefined, 'query-views');
   const controls = node('div', undefined, 'view-controls');
   controls.setAttribute('role', 'group');
@@ -193,13 +222,14 @@ function queryViews(ast, source) {
   function show(view) {
     for (const button of controls.children) button.setAttribute('aria-pressed', String(button === view));
     if (view === summary) {
-      if (!ast) {
+      if (!ast && !display) {
         panel.replaceChildren(node('p', 'This query could not be fully reconstructed. Select CQL to inspect the original query.', 'uninterpreted'));
         return;
       }
       const list = node('ul', undefined, 'criteria');
-      list.append(renderAst(ast));
+      list.append(renderAst(ast ?? display));
       panel.replaceChildren(list);
+      if (!ast) panel.append(node('p', 'A unique BBMRI AST could not be reconstructed. The export retains the CQL with a null AST.', 'uninterpreted'));
     } else {
       const pre = node('pre');
       pre.tabIndex = 0;
@@ -213,6 +243,9 @@ function queryViews(ast, source) {
     controls.append(button);
   }
   block.append(controls, panel);
+  if (ast && hasNegation(ast)) {
+    block.append(node('p', 'This Lens AST uses NOT. Focus supports only AND and OR.', 'uninterpreted'));
+  }
   show(summary);
   return block;
 }
@@ -244,7 +277,7 @@ async function openDetail(id, title) {
       if (!library.cql.length) section.append(node('p', 'This Library contains no CQL.'));
       library.cql.forEach((source, index) => {
         if (library.cql.length > 1) section.append(node('h4', 'Query ' + (index + 1)));
-        section.append(queryViews(library.ast[index], source));
+        section.append(queryViews(library.ast[index], source, library.display?.[index]));
       });
       detail.append(section);
     }

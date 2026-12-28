@@ -90,8 +90,8 @@ test('browse, filter, inspect and export', async t => {
   const detail = await (await get('/api/queries/m2')).json();
   assert.deepEqual(detail.libraries.map(library => [library.id, library.cql]), [['l2', [cql2]]]);
   assert.deepEqual(detail.libraries[0].ast, [{ operand: 'OR', children: [
-    { operand: 'AND', children: [{ key: 'age', operand: 'OR', children: [
-      { key: 'age', type: 'BETWEEN', value: { min: 19 } },
+    { operand: 'AND', children: [{ key: 'donor_age', operand: 'OR', children: [
+      { key: 'donor_age', type: 'BETWEEN', value: { min: 19 } },
     ] }] },
   ] }]);
   assert.deepEqual(detail.unresolvedLibraries, ['urn:uuid:shared']);
@@ -161,4 +161,28 @@ test('FHIR client confines paging to its base path and limits response size', as
   const address = await listen(t, fakeFhir(fixture(), { nextLink: () => 'http://blaze:8080/other/Measure' }));
   await assert.rejects(new FhirClient({ url: address + '/fhir' }).search('Measure'), /outside its search endpoint/);
   await assert.rejects(new FhirClient({ url: address + '/fhir', maxBytes: 32 }).search('Measure'), /FHIR_MAX_BYTES/);
+});
+
+test('detail-only quality checks stay aligned with CQL and out of downloads', async t => {
+  const store = fixture();
+  const sources = ['define InInitialPopulation: not exists [Specimen]', cql2];
+  store.Library[0].content = sources.map(source => ({ contentType: 'text/cql', data: base64(source) }));
+  const address = await listen(t, fakeFhir(store));
+  const base = await listen(t, await makeServer({ fhir: new FhirClient({ url: address + '/fhir' }) }));
+  const detail = async () => (await (await fetch(base + '/api/queries/m1')).json()).libraries[0];
+  const library = await detail();
+  assert.equal(library.display[0].check, 'absent');
+  assert.equal(library.display[1], null);
+  assert.equal(library.ast[0], null);
+  assert.ok(library.ast[1]);
+  for (const input of [{ ids: ['m1'] }, {}]) {
+    const response = await fetch(base + '/api/export', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+    });
+    const output = (await response.json()).items.find(item => item.id === 'm1').libraries[0];
+    assert.deepEqual(output.cql, sources);
+    assert.deepEqual(output.ast, library.ast);
+    assert.equal(Object.hasOwn(output, 'display'), false);
+  }
+  assert.deepEqual(await detail(), library);
 });

@@ -1,0 +1,379 @@
+{
+  "CURRENT": {
+    "ast": {
+      "operand": "OR",
+      "children": [
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "gender",
+                  "type": "EQUALS",
+                  "system": "",
+                  "value": "male"
+                }
+              ]
+            },
+            {
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "diagnosis",
+                  "type": "EQUALS",
+                  "system": "http://fhir.de/CodeSystem/dimdi/icd-10-gm",
+                  "value": "C61"
+                }
+              ]
+            },
+            {
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "donor_age",
+                  "type": "BETWEEN",
+                  "system": "",
+                  "value": {
+                    "min": 10,
+                    "max": 90
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "sampling_date",
+                  "type": "BETWEEN",
+                  "system": "",
+                  "value": {
+                    "min": "1900-01-01",
+                    "max": "2024-10-25"
+                  }
+                }
+              ]
+            },
+            {
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "storage_temperature",
+                  "type": "EQUALS",
+                  "system": "",
+                  "value": "temperature2to10"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "population": "((((((Patient.gender = 'male')))) and ((((((exists[Condition: Code 'C61' from icd10]) or (exists[Condition: Code 'C61' from icd10gm]) or (exists[Condition: Code 'C61' from icd10gmnew])))))) and (( AgeInYears() between Ceiling(10) and Ceiling(90)))) or (((exists from [Specimen] S\nwhere FHIRHelpers.ToDateTime(S.collection.collected) between @1900-01-01 and @2024-10-25 )) and ((((exists from [Specimen] S where (S.extension.where(url='https://fhir.bbmri.de/StructureDefinition/StorageTemperature').value.coding contains Code 'temperature2to10' from StorageTemperature) ))))))"
+  },
+  "LESS": {
+    "ast": {
+      "operand": "OR",
+      "children": [
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "key": "diagnosis_age_donor",
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "diagnosis_age_donor",
+                  "type": "BETWEEN",
+                  "value": {
+                    "max": 60
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "population": "((((exists from [Condition] C\nwhere AgeInYearsAt(FHIRHelpers.ToDateTime(C.onset))  <= Ceiling(60)))))"
+  },
+  "GREATER": {
+    "ast": {
+      "operand": "OR",
+      "children": [
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "key": "diagnosis_age_donor",
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "diagnosis_age_donor",
+                  "type": "BETWEEN",
+                  "value": {
+                    "min": 60
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "population": "((((exists from [Condition] C\nwhere AgeInYearsAt(FHIRHelpers.ToDateTime(C.onset))  >= Ceiling(60)))))"
+  },
+  "LENS2": {
+    "ast": {
+      "children": [
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "key": "gender",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "male"
+                },
+                {
+                  "key": "gender",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "female"
+                }
+              ],
+              "operand": "OR"
+            },
+            {
+              "children": [
+                {
+                  "key": "diagnosis",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "C41"
+                },
+                {
+                  "key": "diagnosis",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "C50"
+                }
+              ],
+              "operand": "OR"
+            },
+            {
+              "children": [
+                {
+                  "key": "sample_kind",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "tissue-frozen"
+                },
+                {
+                  "key": "sample_kind",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "blood-serum"
+                }
+              ],
+              "operand": "OR"
+            }
+          ],
+          "operand": "AND"
+        },
+        {
+          "children": [
+            {
+              "children": [
+                {
+                  "key": "gender",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "male"
+                }
+              ],
+              "operand": "OR"
+            },
+            {
+              "children": [
+                {
+                  "key": "diagnosis",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "C41"
+                },
+                {
+                  "key": "diagnosis",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "C50"
+                }
+              ],
+              "operand": "OR"
+            },
+            {
+              "children": [
+                {
+                  "key": "sample_kind",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "liquid-other"
+                },
+                {
+                  "key": "sample_kind",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "rna"
+                },
+                {
+                  "key": "sample_kind",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "urine"
+                }
+              ],
+              "operand": "OR"
+            },
+            {
+              "children": [
+                {
+                  "key": "storage_temperature",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "temperatureRoom"
+                },
+                {
+                  "key": "storage_temperature",
+                  "system": "",
+                  "type": "EQUALS",
+                  "value": "four_degrees"
+                }
+              ],
+              "operand": "OR"
+            }
+          ],
+          "operand": "AND"
+        }
+      ],
+      "operand": "OR"
+    },
+    "population": "((((((Patient.gender = 'male'))) or (((Patient.gender = 'female')))) and ((((((exists[Condition: Code 'C41' from icd10]) or (exists[Condition: Code 'C41' from icd10gm]) or (exists[Condition: Code 'C41' from icd10gmnew]))))) or (((((exists[Condition: Code 'C50' from icd10]) or (exists[Condition: Code 'C50' from icd10gm]) or (exists[Condition: Code 'C50' from icd10gmnew])))))) and (((( exists [Specimen: Code 'tissue-frozen' from SampleMaterialType]) or ( exists [Specimen: Code 'tumor-tissue-frozen' from SampleMaterialType]) or ( exists [Specimen: Code 'normal-tissue-frozen' from SampleMaterialType]) or ( exists [Specimen: Code 'other-tissue-frozen' from SampleMaterialType]))) or ((( exists [Specimen: Code 'blood-serum' from SampleMaterialType]) or ( exists [Specimen: Code 'serum' from SampleMaterialType]))))) or (((((Patient.gender = 'male')))) and ((((((exists[Condition: Code 'C41' from icd10]) or (exists[Condition: Code 'C41' from icd10gm]) or (exists[Condition: Code 'C41' from icd10gmnew]))))) or (((((exists[Condition: Code 'C50' from icd10]) or (exists[Condition: Code 'C50' from icd10gm]) or (exists[Condition: Code 'C50' from icd10gmnew])))))) and (((( exists [Specimen: Code 'liquid-other' from SampleMaterialType]) or ( exists [Specimen: Code 'liquid' from SampleMaterialType]))) or ((( exists [Specimen: Code 'rna' from SampleMaterialType]))) or ((( exists [Specimen: Code 'urine' from SampleMaterialType])))) and ((((exists from [Specimen] S where (S.extension.where(url='https://fhir.bbmri.de/StructureDefinition/StorageTemperature').value.coding contains Code 'temperatureRoom' from StorageTemperature) ))) or (((exists from [Specimen] S where (S.extension.where(url='https://fhir.bbmri.de/StructureDefinition/StorageTemperature').value.coding contains Code 'four_degrees' from StorageTemperature) ))))))"
+  },
+  "AFTER": {
+    "ast": {
+      "operand": "OR",
+      "children": [
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "key": "sampling_date",
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "sampling_date",
+                  "type": "BETWEEN",
+                  "value": {
+                    "min": "2015-01-01"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "population": "((((exists from [Specimen] S\nwhere FHIRHelpers.ToDateTime(S.collection.collected)  >= @2015-01-01 ))))"
+  },
+  "BEFORE": {
+    "ast": {
+      "operand": "OR",
+      "children": [
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "key": "sampling_date",
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "sampling_date",
+                  "type": "BETWEEN",
+                  "value": {
+                    "max": "2015-01-01"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "population": "((((exists from [Specimen] S\nwhere FHIRHelpers.ToDateTime(S.collection.collected)  <= @2015-01-01 ))))"
+  },
+  "AGE_AT_DIAGNOSIS_30_TO_70": {
+    "ast": {
+      "operand": "OR",
+      "children": [
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "diagnosis_age_donor",
+                  "type": "BETWEEN",
+                  "system": "",
+                  "value": {
+                    "min": 30,
+                    "max": 70
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "population": "((((exists from [Condition] C\nwhere AgeInYearsAt(FHIRHelpers.ToDateTime(C.onset)) between Ceiling(30) and Ceiling(70)))))"
+  },
+  "MALE_OR_FEMALE": {
+    "ast": {
+      "operand": "OR",
+      "children": [
+        {
+          "operand": "AND",
+          "children": [
+            {
+              "operand": "OR",
+              "children": [
+                {
+                  "key": "gender",
+                  "type": "EQUALS",
+                  "system": "",
+                  "value": "male"
+                },
+                {
+                  "key": "gender",
+                  "type": "EQUALS",
+                  "system": "",
+                  "value": "female"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "population": "((((((Patient.gender = 'male'))) or (((Patient.gender = 'female'))))))"
+  }
+}

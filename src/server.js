@@ -166,6 +166,10 @@ export async function makeServer({
         } else {
           items = history.select(validateFilters(input?.filters));
         }
+        // Display-only checks belong to the detail view. Never export them as Lens predicates.
+        items = items.map(item => ({
+          ...item, libraries: item.libraries.map(({ display, ...library }) => library),
+        }));
         const exportedAt = new Date();
         const body = JSON.stringify({ version: 2, exportedAt, items });
         if (Buffer.byteLength(body) > exportByteLimit) {
