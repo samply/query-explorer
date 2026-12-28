@@ -1,7 +1,10 @@
 // Parse CQL directly into an abstract syntax tree.
 // Unsupported expressions invalidate the whole AST so no filter is silently lost.
 import { aliases, ambiguousTemperatures, collapseSamples, dateKeys, extensions, numericKeys, observations, paths, recordKeys } from './catalogue.js';
+import { isDate } from './dates.js';
 
+// Characters of CQL accepted. Checked first, because tokenizing alone needs many times that much memory.
+const maxSource = 1_000_000;
 // Tokens examined before giving up, so that hostile or enormous CQL cannot stall the server.
 const maxWork = 2_000_000;
 // Definitions can reference each other repeatedly, which grows exponentially when expanded.
@@ -17,7 +20,6 @@ function check(field, comparison, value) {
 }
 
 const resources = new Map([['Condition', 'condition'], ['Specimen', 'specimen'], ['Observation', 'observation']]);
-
 
 function tokenize(source) {
   const pattern = /(\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)|('(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|@[\dT:.Z+-]+|\d+(?:\.\d+)?|[A-Za-z_]\w*|<=|>=|!=|!~|[^\s])/gy;
@@ -51,11 +53,15 @@ function stripParens(tokens) {
   return from ? tokens.slice(from, to) : tokens;
 }
 
-// Positions of tokens outside any brackets.
+// Position in `tokens` of the bracket that closes the one at position i. Tokens store positions
+// in the whole source, while `tokens` is usually a slice of it.
+const closing = (tokens, i) => tokens[i].close - tokens[0].index;
+
+// Positions of tokens outside any brackets. An opening bracket is included, its contents are not.
 function* topLevel(tokens) {
   for (let i = 0; i < tokens.length; i++) {
     yield i;
-    if (tokens[i].close !== undefined) i = tokens[i].close - tokens[0].index;
+    if (tokens[i].close !== undefined) i = closing(tokens, i);
   }
 }
 
@@ -65,6 +71,7 @@ function split(tokens, operator) {
   let between = false;
   for (const i of topLevel(tokens)) {
     const { text } = tokens[i];
+    // The first `and` after `between` separates its bounds and is not a logical operator.
     if (text === 'between') between = true;
     else if (text === 'and' && between) between = false;
     else if (text === operator) { parts.push(tokens.slice(start, i)); start = i + 1; }
@@ -77,6 +84,7 @@ function split(tokens, operator) {
 
 class Parser {
   constructor(source) {
+    if (source.length > maxSource) throw new RangeError('CQL is too long');
     this.defines = new Map();
     this.codes = new Map();
     this.work = 0;
@@ -145,7 +153,7 @@ class Parser {
     if (!tokens.length) throw new Unsupported();
 
     let end = 1;
-    if (tokens[0].text === '[') end = tokens[0].close - tokens[0].index + 1;
+    if (tokens[0].text === '[') end = closing(tokens, 0) + 1;
     else while (tokens[end]?.text === '.' && isName(tokens[end + 1])) end += 2;
     const source = tokens.slice(0, end);
     const alias = isName(tokens[end]) && tokens[end].text !== 'where' ? tokens[end++].text : null;
@@ -190,9 +198,12 @@ class Parser {
 
   extension(alias, where, scope, active) {
     const parts = split(stripParens(where), 'and');
-    const url = new RegExp(`^${alias} \\. url = (${literalString})$`).exec(join(stripParens(parts[0])));
-    if (!url) throw new Unsupported();
-    const uri = unquote(url[1]);
+    const text = join(stripParens(parts[0]));
+    // Compare the alias as plain text: a quoted alias may contain any character.
+    const prefix = `${alias} . url = `;
+    const url = text.slice(prefix.length);
+    if (!text.startsWith(prefix) || !new RegExp(`^${literalString}$`).test(url)) throw new Unsupported();
+    const uri = unquote(url);
     const key = extensions.get(uri);
     if (parts.length === 1) return check(key ?? uri.split('/').pop(), 'present');
     if (!key || parts.length !== 2) throw new Unsupported();
@@ -245,8 +256,8 @@ class Parser {
   }
 
   literal(text) {
-    const name = /^("[^"]*"|\w+)$/.test(text) && this.defines.get(unquote(text));
-    if (name && name.length === 1 && /^['@\d]/.test(name[0].text)) text = name[0].text;
+    const defined = /^("[^"]*"|\w+)$/.test(text) && this.defines.get(unquote(text));
+    if (defined && defined.length === 1 && /^['@\d]/.test(defined[0].text)) text = defined[0].text;
     let match = /^Ceiling \( (- )?(\d+(?:\.\d+)?) \)$/.exec(text);
     if (match) return String(Math.ceil((match[1] ? -1 : 1) * Number(match[2])));
     if ((match = /^@(.+)$/.exec(text))) return match[1];
@@ -257,19 +268,28 @@ class Parser {
     throw new Unsupported();
   }
 
+  // Reduces the left side of a comparison to a Lens key, or undefined if it has none. Focus's
+  // templates wrap the same few FHIR paths differently, so the wrapping is removed step by step.
   operand(text, scope) {
     if (text === 'AgeInYears ( )') return 'donor_age';
     const age = /^AgeInYearsAt \( (.+) \)$/.exec(text);
     if (age && this.operand(age[1], scope) === 'date_of_diagnosis') return 'diagnosis_age_donor';
+    // A name defined as a plain path, such as `define Birth: Patient.birthDate`.
     const defined = /^("[^"]*"|\w+)$/.test(text) && this.defines.get(unquote(text));
     if (defined && /^\w+( \. \w+)+$/.test(join(defined))) text = join(defined);
-    text = text.replace(/^FHIRHelpers \. ToDateTime \( (.+) \)$/, '$1').replace(/ as FHIR \. dateTime$/, '')
-      .replace(/^\( ([\w .]+) as (?:FHIR \. )?\w+ \)/, '$1');
+    // FHIRHelpers.ToDateTime(C.onset) becomes C.onset.
+    text = text.replace(/^FHIRHelpers \. ToDateTime \( (.+) \)$/, '$1');
+    // Type casts: `O.effective as FHIR.dateTime` and `(O.value as Quantity)`.
+    text = text.replace(/ as FHIR \. dateTime$/, '').replace(/^\( ([\w .]+) as (?:FHIR \. )?\w+ \)/, '$1');
+    // MIABIS diagnoses: (O.value as CodeableConcept).coding.where(system = '…/icd-10').code
     if (/ \. coding \. where \( system = 'http:\/\/hl7\.org\/fhir\/sid\/icd-10' \) \. code$/.test(text)) return 'diagnosis';
+    // Other coded values: S.collection.fastingStatus.coding.code becomes S.collection.fastingStatus.
     text = text.replace(new RegExp(` \\. coding \\. where \\( system = ${literalString} \\)`), '')
       .replace(/ \. coding\b/, '').replace(/^(.+ \. (?:value|type|code|fastingStatus)) \. code$/, '$1');
+    // Extensions selected by URL: S.extension.where(url = '…/StorageTemperature').value
     const extension = new RegExp(`^\\w+ \\. extension \\. where \\( url = (${literalString}) \\) \\. value$`).exec(text);
     if (extension) return extensions.get(unquote(extension[1]));
+    // What `O.value` means depends on which observation or extension the alias O stands for.
     const value = /^(\w+) \. value$/.exec(text);
     if (value && Object.hasOwn(scope, value[1]) && scope[value[1]].value) return scope[value[1]].value;
     const path = this.path(text, scope);
@@ -297,8 +317,7 @@ function selection(key, code) {
 function range(key, operator, literals) {
   const [first, last] = literals.map(text => {
     if (dateKeys.has(key)) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(Date.parse(text)) ||
-          !new Date(text).toISOString().startsWith(text)) throw new Unsupported();
+      if (!isDate(text)) throw new Unsupported();
       return text;
     }
     if (key === 'bmi') text = text.replace(/ kg\/m2$/, '');
@@ -335,12 +354,15 @@ function group(operand, nodes) {
   const children = [];
   const seen = new Set();
   const byKey = new Map();
+  // Flatten nested groups with the same operator: A and (B and C) becomes A and B and C.
   for (const node of nodes.flatMap(n => !n.key && n.operand === operand && n.children.length ? n.children : [n])) {
+    // A node without children matches all patients. That decides an OR and adds nothing to an AND.
     if (!node.check && !node.children.length) {
       if (operand === 'OR') return node;
       continue;
     }
     if (operand === 'OR' && node.key) {
+      // Gather alternatives for one key: C41 or C50 becomes a single diagnosis entry with two values.
       if (!byKey.has(node.key)) {
         const group = { key: node.key, operand, children: [] };
         byKey.set(node.key, group);
@@ -352,17 +374,21 @@ function group(operand, nodes) {
         seen.add(id);
       }
     } else {
+      // Keep anything else as it is, dropping exact repeats.
       const id = JSON.stringify(node);
       if (!seen.has(id)) children.push(node);
       seen.add(id);
     }
   }
+  // byKey is only filled for OR, so sample types joined by AND are never collapsed.
   const samples = byKey.get('sample_kind');
   if (samples) samples.children = collapseSamples(samples.children);
+  // Every part of an AND matched all patients, so the whole does too.
   if (!children.length) return { operand: 'OR', children: [] };
   return children.length === 1 ? children[0] : { operand, children };
 }
 
+// Never throws: one unreadable query must not make the whole history unavailable.
 export function parseQuery(cql) {
   try {
     const parser = new Parser(cql);
@@ -376,8 +402,8 @@ export function parseQuery(cql) {
       child.operand === 'AND' ? child : { operand: 'AND', children: [child] });
     return { ast: { operand: 'OR', children } };
   } catch (error) {
-    if (error instanceof Unsupported || error instanceof RangeError) return { ast: null };
-    throw error;
+    if (!(error instanceof Unsupported || error instanceof RangeError)) console.error('Unexpected CQL parser failure', error);
+    return { ast: null };
   }
 }
 

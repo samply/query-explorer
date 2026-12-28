@@ -91,6 +91,7 @@ dialog::backdrop { background: #0c262dc0; }
 .view-controls { display: flex; flex-wrap: wrap; gap: 4px; padding-block: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .view-controls [aria-pressed=true] { background: var(--accent); color: white; }
 .view-controls [aria-pressed=true]:hover:enabled { background: var(--accent-dark); }
+.copy { margin-left: auto; }
 .uninterpreted { color: #743710; }
 pre { overflow: auto; max-height: 360px; padding: 14px; color: #d9ffef; background: #12363b; border-radius: 6px; font-size: 13px; }
 @media (max-width: 850px) {

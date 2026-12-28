@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { isDate } from './dates.js';
 import { FhirClient, idPattern } from './fhir.js';
 import { History, summarize } from './history.js';
 
@@ -16,17 +17,20 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
 ]);
-const loopbackHosts = ['localhost', '127.0.0.1', '[::1]'];
+// URLs write IPv6 addresses in brackets, as in http://[::1]:8098, but HOST does not.
+const isLoopback = host => ['localhost', '127.0.0.1', '::1'].includes(host?.replace(/^\[(.*)\]$/, '$1'));
 const exportByteLimit = 32 * 1024 * 1024;
 
-function isDate(value) {
-  const time = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value) : NaN;
-  // Date.parse accepts days such as 2026-02-30, so require a round trip.
-  return Number.isFinite(time) && new Date(time).toISOString().startsWith(value);
+// Unknown keys are rejected so that a misspelt restriction cannot widen the result.
+function requireObject(input, name, keys) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, name + ' must be an object');
+  if (Object.keys(input).some(key => !keys.includes(key))) {
+    throw new HttpError(400, `${name} accepts only ${keys.join(', ')}`);
+  }
 }
 
 function validateFilters(input = {}) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HttpError(400, 'filters must be an object');
+  requireObject(input, 'filters', ['q', 'from', 'to']);
   const filters = {};
   for (const key of ['q', 'from', 'to']) {
     const value = input[key];
@@ -41,6 +45,25 @@ function validateFilters(input = {}) {
     throw new HttpError(400, 'The start date must be on or before the end date');
   }
   return filters;
+}
+
+function validateExport(input) {
+  requireObject(input, 'The export request', ['ids', 'filters', 'exclude']);
+  if (input.ids !== undefined) {
+    if (input.filters !== undefined || input.exclude !== undefined) {
+      throw new HttpError(400, 'ids cannot be combined with filters or exclude');
+    }
+    const ids = Array.isArray(input.ids) ? [...new Set(input.ids)] : [];
+    if (!ids.length || ids.length > 500 || ids.some(id => typeof id !== 'string' || !idPattern.test(id))) {
+      throw new HttpError(400, 'Supply between 1 and 500 valid query IDs');
+    }
+    return { ids };
+  }
+  const exclude = input.exclude ?? [];
+  if (!Array.isArray(exclude) || exclude.length > 500 || exclude.some(id => typeof id !== 'string')) {
+    throw new HttpError(400, 'exclude must list at most 500 query IDs');
+  }
+  return { filters: validateFilters(input.filters), exclude: new Set(exclude) };
 }
 
 function integer(value, fallback, min, max) {
@@ -116,7 +139,7 @@ export async function makeServer({
       if (localOnly) {
         let hostname = null;
         try { hostname = new URL('http://' + request.headers.host).hostname; } catch {}
-        if (!loopbackHosts.includes(hostname)) throw new HttpError(421, 'Use a loopback host name such as localhost');
+        if (!isLoopback(hostname)) throw new HttpError(421, 'Use a loopback host name such as localhost');
       }
       const url = new URL(request.url, 'http://query-explorer.invalid');
       const path = url.pathname;
@@ -153,23 +176,14 @@ export async function makeServer({
         return json(response, 200, item);
       }
       if (request.method === 'POST' && route === '/api/export') {
-        const input = await requestJson(request);
+        const { ids, filters, exclude } = validateExport(await requestJson(request));
         const { byId } = await current();
         let items;
-        if (Array.isArray(input?.ids)) {
-          const ids = [...new Set(input.ids)];
-          if (!ids.length || ids.length > 500 || ids.some(id => typeof id !== 'string' || !idPattern.test(id))) {
-            throw new HttpError(400, 'Supply between 1 and 500 valid query IDs');
-          }
+        if (ids) {
           if (ids.some(id => !byId.has(id))) throw new HttpError(404, 'A selected query no longer exists');
           items = ids.map(id => byId.get(id));
         } else {
-          const exclude = input?.exclude ?? [];
-          if (!Array.isArray(exclude) || exclude.length > 500 || exclude.some(id => typeof id !== 'string')) {
-            throw new HttpError(400, 'exclude must list at most 500 query IDs');
-          }
-          const excluded = new Set(exclude);
-          items = history.select(validateFilters(input?.filters)).filter(item => !excluded.has(item.id));
+          items = history.select(filters).filter(item => !exclude.has(item.id));
         }
         // Display-only checks belong to the detail view. Never export them as Lens predicates.
         items = items.map(item => ({
@@ -198,12 +212,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1024)) {
     throw new Error('FHIR_MAX_BYTES must be an integer of at least 1024');
   }
+  const port = env.PORT ?? '8098';
+  if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error('PORT must be an integer from 0 to 65535');
   const host = env.HOST ?? '127.0.0.1';
   const fhir = new FhirClient({ url: env.FHIR_URL ?? 'http://localhost:8080/fhir/', token: env.FHIR_TOKEN, maxBytes });
   const server = await makeServer({
-    fhir, basePath: env.APP_BASE_PATH ?? '', localOnly: ['127.0.0.1', 'localhost', '::1'].includes(host),
+    fhir, basePath: env.APP_BASE_PATH ?? '', localOnly: isLoopback(host),
   });
-  server.listen(Number(env.PORT ?? 8098), host, () => {
+  server.listen(Number(port), host, () => {
     console.log('Query Explorer listening on %s port %d', host, server.address().port);
   });
   process.on('SIGTERM', () => server.close(() => process.exit(0)));

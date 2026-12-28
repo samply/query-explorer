@@ -28,6 +28,7 @@ test('range examples use numbers for weights and strings for dates', () => {
   assert.equal(ast('Patient.birthDate between @2014-01-01 and @2024-01-01'), null);
   assert.deepEqual(ast('exists [Condition] C where C.onset >= @2014-01-01'),
     or(and(ranges('date_of_diagnosis', { min: '2014-01-01' }))));
+  assert.equal(ast('exists [Condition] C where C.onset >= @2026-02-30'), null);
   assert.deepEqual(ast('AgeInYears() <= 10 or AgeInYears() >= 30'),
     or(and(ranges('donor_age', { max: 10 }, { min: 30 }))));
 });
@@ -163,4 +164,22 @@ test('quality checks retain record scope and distinguish missing fields from mis
     [['specimen', 'absent'], ['specimen', 'exists'], ['gender', 'missing']]);
   assert.equal(display.children[1].children[0].field, 'Custodian');
   assert.equal(display.children[1].children[0].check, 'missing');
+});
+
+test('query aliases are matched literally, whatever characters they contain', () => {
+  const temperature = alias => ast(`exists from [Specimen] S where (exists from S.extension ${alias} where
+    ${alias}.url = 'https://fhir.bbmri.de/StructureDefinition/StorageTemperature'
+    and (${alias}.value as CodeableConcept).coding.code contains 'temperatureLN')`);
+  const expected = or(and(equals('storage_temperature', 'temperatureLN')));
+  assert.deepEqual(temperature('E'), expected);
+  const present = alias => parseQuery(`define InInitialPopulation: exists Patient.extension ${alias} where ${alias}.url = 'urn:x/Custodian'`);
+  for (const alias of ['E', '"my ext"', '"a.b*("']) assert.equal(present(alias).display.field, 'Custodian', alias);
+  assert.deepEqual(parseQuery('define InInitialPopulation: exists Patient.extension "a.b*(" where true'), { ast: null });
+  assert.deepEqual(parseQuery(`define InInitialPopulation: exists Patient.extension ".*" where E.url = 'urn:x/Custodian'`), { ast: null });
+});
+
+test('oversized CQL is not parsed', () => {
+  const query = size => "define InInitialPopulation: Patient.gender = 'male'".padEnd(size);
+  assert.ok(parseAst(query(1_000_000)));
+  assert.equal(parseAst(query(1_000_001)), null);
 });

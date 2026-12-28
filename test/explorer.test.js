@@ -160,6 +160,7 @@ test('a loopback-only listener rejects other host names', async t => {
   assert.equal(await status('attacker.example:8098'), 421);
   assert.equal(await status('localhost:8098'), 200);
   assert.equal(await status('127.0.0.1'), 200);
+  assert.equal(await status('[::1]:8098'), 200);
 });
 
 test('FHIR client confines paging to its base path and limits response size', async t => {
@@ -190,4 +191,42 @@ test('detail-only quality checks stay aligned with CQL and out of downloads', as
     assert.equal(Object.hasOwn(output, 'display'), false);
   }
   assert.deepEqual(await detail(), library);
+});
+
+test('a Library with unusual CQL does not hide the other queries', async t => {
+  const store = fixture();
+  store.Library[0].content = [{ contentType: 'text/cql',
+    data: base64('define InInitialPopulation: exists Patient.extension "a.b*(" where true') }];
+  const fhirAddress = await listen(t, fakeFhir(store));
+  const base = await listen(t, await makeServer({ fhir: new FhirClient({ url: fhirAddress + '/fhir' }), reportError() {} }));
+  const response = await fetch(base + '/api/queries');
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).items.map(item => item.id), ['m2', 'm1']);
+  assert.deepEqual((await (await fetch(base + '/api/queries/m1')).json()).libraries[0].ast, [null]);
+});
+
+test('malformed export requests are rejected instead of exporting everything', async t => {
+  const log = [];
+  const fhirAddress = await listen(t, fakeFhir(fixture(), { log }));
+  const base = await listen(t, await makeServer({ fhir: new FhirClient({ url: fhirAddress + '/fhir' }) }));
+  const post = data => fetch(base + '/api/export', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  for (const body of [null, ['m1'], 'm1', 123, { ids: 'm1' }, { ids: null }, { id: ['m1'] }, { filters: null },
+    { filters: { query: 'x' } }, { ids: ['m1'], filters: {} }, { ids: ['m1'], exclude: [] }]) {
+    assert.equal((await post(body)).status, 400, JSON.stringify(body));
+  }
+  assert.deepEqual(log, []);
+  assert.equal((await post({})).status, 200);
+});
+
+test('queries without a stored date are listed but match no date filter', async t => {
+  const store = fixture();
+  store.Measure[0].meta = {};
+  const fhirAddress = await listen(t, fakeFhir(store));
+  const base = await listen(t, await makeServer({ fhir: new FhirClient({ url: fhirAddress + '/fhir' }) }));
+  const ids = async query => (await (await fetch(base + '/api/queries' + query)).json()).items.map(item => item.id);
+  assert.deepEqual(await ids(''), ['m2', 'm1']);
+  assert.deepEqual(await ids('?from=2000-01-01'), ['m2']);
+  assert.deepEqual(await ids('?to=2100-01-01'), ['m2']);
 });

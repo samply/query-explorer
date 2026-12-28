@@ -14,6 +14,7 @@ const detailNotice = find('#detail-notice');
 const downloadDetail = find('#export-detail');
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 const maxListed = 500;
+const pageSizes = [...pagers[0].querySelectorAll('.page-size option')].map(option => Number(option.value));
 // The selection covers all pages. `listed` holds the selected IDs or, once everything matching
 // the filters is selected, the IDs that were deselected again.
 let allSelected = false;
@@ -27,7 +28,47 @@ let loading = false;
 let exporting = false;
 let listRequest;
 let detailRequest;
-let detailId;
+let detailId = null;
+
+// The address records what is shown, such as #q=C50&page=2&query=abc, so that views can be
+// bookmarked and the Back button works. The part after # is never sent to a server.
+function listAddress() {
+  const params = new URLSearchParams(filters);
+  if (offset) params.set('page', offset / pageSize + 1);
+  if (pageSize !== pageSizes[0]) params.set('size', pageSize);
+  return params;
+}
+
+// Adds a step to the browser history or, with `replace`, corrects the current one.
+function updateAddress({ replace = false } = {}) {
+  const params = listAddress();
+  if (detailId !== null) params.set('query', detailId);
+  const hash = params.size ? '#' + params : '';
+  if (hash === location.hash) return;
+  // `fromList` marks a query opened from the list, so that closing it can simply go back.
+  const state = { fromList: replace ? Boolean(history.state?.fromList) : detailId !== null };
+  history[replace ? 'replaceState' : 'pushState'](state, '', hash || location.pathname + location.search);
+}
+
+// Shows whatever the address describes: on loading the page and on Back or Forward.
+function followAddress({ reload = false } = {}) {
+  const before = listAddress().toString();
+  const params = new URLSearchParams(location.hash.slice(1));
+  const wanted = Object.fromEntries(['q', 'from', 'to'].filter(key => params.get(key)?.trim()).map(key => [key, params.get(key)]));
+  if (new URLSearchParams(wanted).toString() !== new URLSearchParams(filters).toString()) selectAll(false);
+  filters = wanted;
+  for (const key of ['q', 'from', 'to']) form.elements[key].value = filters[key] ?? '';
+  const size = Number(params.get('size'));
+  pageSize = pageSizes.includes(size) ? size : pageSizes[0];
+  offset = /^[1-9]\d{0,8}$/.test(params.get('page') ?? '') ? (Number(params.get('page')) - 1) * pageSize : 0;
+  if (reload || listAddress().toString() !== before) load();
+
+  const id = params.get('query') || null;
+  if (id === null) {
+    detailId = null;
+    dialog.close();
+  } else if (id !== detailId) openDetail(id);
+}
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -71,6 +112,8 @@ function updateControls() {
     : chosen ? `Export ${chosen.toLocaleString()} selected` : 'Export filtered JSON';
 }
 
+// `listed` always holds the exceptions to `allSelected`, so a query is selected when exactly one
+// of the two applies. choose() adds an exception, or removes it when the box returns to the default.
 const isSelected = id => allSelected !== listed.has(id);
 const selectedCount = () => allSelected ? Math.max(0, total - listed.size) : listed.size;
 
@@ -106,7 +149,11 @@ function render(message) {
     });
     const name = node('button', item.title, 'query-name');
     name.type = 'button';
-    name.addEventListener('click', () => openDetail(item.id, item.title));
+    name.addEventListener('click', () => {
+      openDetail(item.id, item.title);
+      // Going from one query straight to another must not leave the first behind as a step.
+      updateAddress({ replace: Boolean(history.state?.fromList) });
+    });
     const checkCell = node('td', undefined, 'check');
     checkCell.append(check);
     const title = node('td');
@@ -116,7 +163,8 @@ function render(message) {
     rows.append(row);
   }
   if (!page.length) {
-    const cell = node('td', message ?? 'No queries match the current filters.', 'empty');
+    const cell = node('td', message ?? (Object.keys(filters).length ? 'No queries match the current filters.'
+      : 'The FHIR store contains no queries. If you expected some, check that FHIR_URL points to the right store.'), 'empty');
     cell.colSpan = 3;
     const row = node('tr');
     row.append(cell);
@@ -147,6 +195,7 @@ async function load() {
     // The page can disappear when records are deleted; go to the last page instead.
     if (offset > 0 && !page.length && total) {
       offset = lastOffset();
+      updateAddress({ replace: true });
       return load();
     }
     loading = false;
@@ -176,11 +225,12 @@ const valueNames = {
   sample_kind: new Map([['blood-serum', 'Serum'], ['blood-plasma', 'Plasma'], ['whole-blood', 'Whole blood']]),
   storage_temperature: new Map([['temperatureRoom', 'Room temperature'], ['temperatureLN', 'Liquid nitrogen']]),
 };
+const units = { donor_age: ' years', diagnosis_age_donor: ' years', body_weight: ' kg', bmi: ' kg/m²' };
 
 function valueText({ key, type, value }) {
   if (type !== 'BETWEEN') return valueNames[key]?.get(value) ?? String(value);
   const { min, max } = value;
-  const unit = { donor_age: ' years', diagnosis_age_donor: ' years', body_weight: ' kg', bmi: ' kg/m²' }[key] ?? '';
+  const unit = units[key] ?? '';
   if (min === max) return min + unit;
   if (min === undefined) return (typeof max === 'string' ? 'on or before ' : 'at most ') + max + unit;
   if (max === undefined) return (typeof min === 'string' ? 'on or after ' : 'at least ') + min + unit;
@@ -203,8 +253,7 @@ function renderCheck({ field, check, value, children }) {
   else if (check === 'ambiguous') {
     row.append(' ' + value.code + ' (original selection could be ' + value.options.join(' or ') + ')');
   } else {
-    const unit = { bmi: ' kg/m²', body_weight: ' kg' }[field] ?? '';
-    row.append(' ' + check + ' ' + value + unit);
+    row.append(' ' + check + ' ' + value + (units[field] ?? ''));
   }
   return row;
 }
@@ -234,6 +283,22 @@ function hasNegation(item) {
   return item.operand === 'NOT' || item.children?.some(hasNegation);
 }
 
+async function copyText(element, button) {
+  let copied;
+  try {
+    await navigator.clipboard.writeText(element.textContent);
+    copied = true;
+  } catch {
+    // Browsers offer the clipboard API only over HTTPS or on localhost. Elsewhere, copy a selection.
+    const selection = getSelection();
+    selection.selectAllChildren(element);
+    copied = document.execCommand('copy');
+    if (copied) selection.removeAllRanges();
+  }
+  button.textContent = copied ? 'Copied' : 'Press Ctrl+C';
+  setTimeout(() => { button.textContent = 'Copy'; }, 2_000);
+}
+
 function queryViews(ast, source, display) {
   const block = node('div', undefined, 'query-views');
   const controls = node('div', undefined, 'view-controls');
@@ -243,9 +308,15 @@ function queryViews(ast, source, display) {
   const summary = node('button', 'Search criteria', 'text-button');
   const tree = node('button', 'AST', 'text-button');
   const cql = node('button', 'CQL', 'text-button');
+  const views = [summary, tree, cql];
+  const copy = node('button', 'Copy', 'secondary copy');
+  copy.type = 'button';
+  copy.addEventListener('click', () => copyText(panel.querySelector('code'), copy));
   tree.disabled = !ast;
   function show(view) {
-    for (const button of controls.children) button.setAttribute('aria-pressed', String(button === view));
+    copy.hidden = view === summary;
+    copy.textContent = 'Copy';
+    for (const button of views) button.setAttribute('aria-pressed', String(button === view));
     if (view === summary) {
       if (!ast && !display) {
         panel.replaceChildren(node('p', 'This query could not be fully reconstructed. Select CQL to inspect the original query.', 'uninterpreted'));
@@ -262,11 +333,12 @@ function queryViews(ast, source, display) {
       panel.replaceChildren(pre);
     }
   }
-  for (const button of [summary, tree, cql]) {
+  for (const button of views) {
     button.type = 'button';
     button.addEventListener('click', () => show(button));
     controls.append(button);
   }
+  controls.append(copy);
   block.append(controls, panel);
   if (ast && hasNegation(ast)) {
     block.append(node('p', 'This Lens AST uses NOT. Focus supports only AND and OR.', 'uninterpreted'));
@@ -275,7 +347,7 @@ function queryViews(ast, source, display) {
   return block;
 }
 
-async function openDetail(id, title) {
+async function openDetail(id, title = 'Query details') {
   detailRequest?.abort();
   const controller = new AbortController();
   detailRequest = controller;
@@ -283,10 +355,11 @@ async function openDetail(id, title) {
   showNotice('', detailNotice);
   find('#detail-title').textContent = title;
   detail.replaceChildren(node('p', 'Loading query details…'));
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   try {
     const item = await (await request('api/queries/' + encodeURIComponent(id), { signal: controller.signal })).json();
     if (controller.signal.aborted) return;
+    find('#detail-title').textContent = item.title;
     const metadata = node('dl');
     addField(metadata, 'Measure', 'Measure/' + item.id);
     addField(metadata, 'Stored', formatDate(item.date));
@@ -315,6 +388,7 @@ function applyFilters() {
   filters = Object.fromEntries([...new FormData(form)].filter(([, value]) => value.trim()));
   selectAll(false);
   offset = 0;
+  updateAddress();
   load();
 }
 
@@ -325,17 +399,29 @@ for (const pager of pagers) {
     const target = event.target.closest('[data-page]')?.dataset.page;
     if (!target) return;
     offset = { first: 0, previous: Math.max(0, offset - pageSize), next: offset + pageSize, last: lastOffset() }[target];
+    updateAddress();
     load();
   });
   pager.querySelector('.page-size').addEventListener('change', event => {
     pageSize = Number(event.target.value);
     // Stay on the page that contains the first result currently shown.
     offset = Math.floor(offset / pageSize) * pageSize;
+    updateAddress();
     load();
   });
 }
 find('#refresh').addEventListener('click', () => load());
-dialog.addEventListener('close', () => detailRequest?.abort());
+dialog.addEventListener('close', () => {
+  // This event arrives slightly late, when another query may already be open.
+  if (dialog.open) return;
+  detailRequest?.abort();
+  // Back and Forward clear detailId before closing, because the address is already right.
+  if (detailId === null) return;
+  detailId = null;
+  if (history.state?.fromList) history.back();
+  else updateAddress({ replace: true });
+});
+window.addEventListener('popstate', () => followAddress());
 checkAll.addEventListener('change', () => {
   selectAll(checkAll.checked);
   showNotice();
@@ -381,4 +467,4 @@ download.addEventListener('click', async () => {
   }
 });
 
-load();
+followAddress({ reload: true });
