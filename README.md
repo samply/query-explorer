@@ -34,7 +34,7 @@ Paths below are relative to the application mount path.
 | Method and path | Result |
 | --- | --- |
 | `GET /api/queries` | Paginated summaries in `{ total, offset, limit, items }`, newest first. |
-| `GET /api/queries/{id}` | One query, identified by its Measure ID, with its Libraries' decoded CQL in `libraries[].cql` and the search criteria derived from it, in the same order, in `libraries[].criteria`. |
+| `GET /api/queries/{id}` | One query, identified by its Measure ID, with its Libraries' decoded CQL in `libraries[].cql` and the search criteria derived from it, in the same order, in `libraries[].criteria` and Lens AST form in `libraries[].ast`. |
 | `POST /api/export` | JSON download in `{ version: 2, exportedAt, items }`. Send `{"ids":["abc"]}` (up to 500 IDs) or `{"filters":{...}}` with `Content-Type: application/json`. `{}` exports everything. |
 | `GET /healthz` | Process liveness. |
 
@@ -54,6 +54,8 @@ curl --header "Content-Type: application/json" --data '{"filters":{"q":"Specimen
 - The query time shown is when the Measure was stored, which for Focus is immediately before evaluation. Focus answers repeated queries from its result cache without storing them again, so those repeats do not appear. Queries whose evaluation failed do appear. Measures written by other FHIR clients appear too if they reference CQL.
 - The search criteria (attributes, values, and how they combine) are derived from the CQL's `InInitialPopulation` definition, because FHIR holds no structured form of them. The translator in `src/criteria.js` covers the BBMRI and MIABIS templates in Focus and simple handwritten checks. Anything else is shown as "Not interpreted" with its source. If Focus changes its templates, extend it there.
 - Evaluation results and durations are not stored in FHIR, so they are not available.
+- Each exported Library has parallel arrays. For example, `ast[0]` reconstructs the Lens query for `cql[0]` from `criteria[0]`. Extract an individual tree with `jq '.items[0].libraries[0].ast[0]' queries.json`. An unrestricted population produces `{"operand":"OR","children":[]}`. A missing population or an unsupported condition anywhere in the tree produces `null` for that entry. The original CQL is always retained.
+- The AST is a reconstruction. CQL can lose catalogue keys, code aliases and the original grouping. `src/ast.js` maps known fields and codes, preserves other code values, and uses inclusive `BETWEEN` bounds. Check the target catalogue before reuse. Nested logic and `NOT` can exceed what the Lens query builder can import.
 - Treat CQL and exported files as site-local data, because query authors can embed sensitive values in the source.
 
 ## Verify

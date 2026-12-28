@@ -1,3 +1,4 @@
+import { toAst } from './ast.js';
 import { parseCriteria } from './criteria.js';
 
 const day = 86_400_000;
@@ -16,10 +17,11 @@ function timestamp(date) {
 
 function projectLibrary(library) {
   const cql = (library.content ?? []).map(decodeCql).filter(Boolean);
+  const criteria = cql.map(parseCriteria);
   const info = {
     id: library.id, url: library.url ?? null, version: library.version ?? null,
     title: library.title ?? library.name ?? null, cql,
-    criteria: cql.map(parseCriteria),
+    criteria, ast: criteria.map(toAst),
   };
   return { info, updated: library.meta?.lastUpdated, text: [info.title, info.url, ...cql].join('\n').toLowerCase() };
 }

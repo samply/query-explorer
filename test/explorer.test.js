@@ -89,6 +89,11 @@ test('browse, filter, inspect and export', async t => {
 
   const detail = await (await get('/api/queries/m2')).json();
   assert.deepEqual(detail.libraries.map(library => [library.id, library.cql]), [['l2', [cql2]]]);
+  assert.deepEqual(detail.libraries[0].ast, [{ operand: 'OR', children: [
+    { operand: 'AND', children: [{ key: 'age', operand: 'OR', children: [
+      { key: 'age', type: 'BETWEEN', value: { min: 19 } },
+    ] }] },
+  ] }]);
   assert.deepEqual(detail.unresolvedLibraries, ['urn:uuid:shared']);
   assert.equal((await get('/api/queries/missing')).status, 404);
   assert.equal((await get('/api/queries/report%3Ar1')).status, 400);
@@ -97,6 +102,8 @@ test('browse, filter, inspect and export', async t => {
   assert.match(selected.headers.get('Content-Disposition'), /^attachment; filename="queries-\d{4}-\d{2}-\d{2}\.json"$/);
   const exported = await selected.json();
   assert.equal(exported.version, 2);
+  assert.deepEqual(exported.items[0].libraries[0].ast, [null]);
+  assert.deepEqual(exported.items[1], detail);
   assert.deepEqual(exported.items.map(item => item.id), ['m1', 'm2']);
   assert.deepEqual((await (await post({ filters: { q: 'cohort' } })).json()).items, [detail]);
   assert.equal((await (await post({})).json()).items.length, 2);
