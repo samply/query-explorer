@@ -55,8 +55,12 @@
   <dialog id="detail" aria-labelledby="detail-title">
     <div class="dialog-header">
       <h2 id="detail-title">Query details</h2>
-      <form method="dialog"><button class="secondary">Close</button></form>
+      <form method="dialog" class="dialog-actions">
+        <button type="button" id="export-detail" class="secondary">Export</button>
+        <button class="secondary" autofocus>Close</button>
+      </form>
     </div>
+    <p class="notice" id="detail-notice" role="status" hidden></p>
     <div id="detail-content" class="dialog-content" aria-live="polite"></div>
   </dialog>
 </body>

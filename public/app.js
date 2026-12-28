@@ -10,6 +10,8 @@ const download = find('#export');
 const notice = find('#notice');
 const dialog = find('#detail');
 const detail = find('#detail-content');
+const detailNotice = find('#detail-notice');
+const downloadDetail = find('#export-detail');
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 const pageSize = 25;
 const maxSelected = 500;
@@ -22,6 +24,7 @@ let loading = false;
 let exporting = false;
 let listRequest;
 let detailRequest;
+let detailId;
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -34,9 +37,9 @@ function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : value ?? 'Unavailable';
 }
 
-function showNotice(message = '') {
-  notice.textContent = message;
-  notice.hidden = !message;
+function showNotice(message = '', element = notice) {
+  element.textContent = message;
+  element.hidden = !message;
 }
 
 async function request(path, options) {
@@ -135,13 +138,25 @@ function addField(list, label, value) {
   if (value !== null && value !== undefined) list.append(node('dt', label), node('dd', value));
 }
 
-const groupLabels = { all: 'ALL of', any: 'ANY of', not: 'NOT' };
+const groupLabels = { all: 'AND', any: 'OR', not: 'NOT' };
+const symbols = {
+  'less than': '<', before: '<', 'more than': '>', after: '>',
+  'at most': '≤', 'on or before': '≤', 'at least': '≥', 'on or after': '≥',
+};
+
+// The text after an attribute's name, such as ": male or female" or " ≥ 10 and ≤ 90 years".
+function conditionText({ operator, values, unit }) {
+  const suffix = unit ? ' ' + unit : '';
+  if (operator === 'between') return ` ≥ ${values[0]} and ≤ ${values[1]}${suffix}`;
+  if (symbols[operator]) return ` ${symbols[operator]} ${values[0]}${suffix}`;
+  // "is", "is not", "is missing" and "is present"
+  return ': ' + [operator.replace(/^is ?/, ''), values.join(' or ')].filter(Boolean).join(' ') + suffix;
+}
 
 function criteriaNode(item) {
   const element = node('li');
   if (item.type === 'attribute') {
-    const values = item.values.join(item.operator === 'between' ? ' and ' : ' or ');
-    element.append(node('strong', item.attribute), ' ' + [item.operator, values, item.unit].filter(Boolean).join(' '));
+    element.append(node('strong', item.attribute), conditionText(item));
   } else if (item.type === 'everyone') {
     element.append('All patients (no restrictions)');
   } else if (item.type === 'unknown') {
@@ -163,6 +178,8 @@ async function openDetail(id, title) {
   detailRequest?.abort();
   const controller = new AbortController();
   detailRequest = controller;
+  detailId = id;
+  showNotice('', detailNotice);
   find('#detail-title').textContent = title;
   detail.replaceChildren(node('p', 'Loading query details…'));
   dialog.showModal();
@@ -221,23 +238,38 @@ checkPage.addEventListener('change', () => {
   for (const item of page) choose(item.id, checkPage.checked);
   render();
 });
+async function saveExport(body) {
+  const response = await request('api/export', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const href = URL.createObjectURL(await response.blob());
+  const link = node('a');
+  link.href = href;
+  link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'queries.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 10_000);
+}
+
+downloadDetail.addEventListener('click', async () => {
+  const id = detailId;
+  showNotice('', detailNotice);
+  downloadDetail.disabled = true;
+  try {
+    await saveExport({ ids: [id] });
+  } catch (error) {
+    if (id === detailId) showNotice(error.message, detailNotice);
+  } finally {
+    downloadDetail.disabled = false;
+  }
+});
 download.addEventListener('click', async () => {
   exporting = true;
   showNotice();
   updateControls();
   try {
-    const body = selected.size ? { ids: [...selected] } : { filters };
-    const response = await request('api/export', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
-    const href = URL.createObjectURL(await response.blob());
-    const link = node('a');
-    link.href = href;
-    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'queries.json';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    await saveExport(selected.size ? { ids: [...selected] } : { filters });
   } catch (error) {
     showNotice(error.message);
   } finally {
